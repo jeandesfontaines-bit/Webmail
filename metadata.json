@@ -1,0 +1,6 @@
+{
+  "name": "Sift Mail — Personal Inbox Assistant",
+  "description": "A calm, focused personal email assistant that summarizes your morning mail, cleans spam, drafts replies, and highlights urgent actions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

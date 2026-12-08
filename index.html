@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sift Mail — Personal Inbox Assistant</title>
+    <meta name="description" content="A calm, focused personal email assistant that summarizes your morning mail, cleans spam, drafts replies, and highlights urgent actions." />
+    <meta property="og:title" content="Sift Mail — Personal Inbox Assistant" />
+    <meta property="og:description" content="A calm, focused personal email assistant that summarizes your morning mail, cleans spam, drafts replies, and highlights urgent actions." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // Suppress Vite HMR WebSocket connection errors in sandbox/proxy environments where HMR is disabled
+      (function() {
+        if (typeof window !== 'undefined' && window.WebSocket) {
+          const OrigWebSocket = window.WebSocket;
+          window.WebSocket = function(url, protocols) {
+            const isViteHmr =
+              (typeof protocols === 'string' && protocols === 'vite-hmr') ||
+              (Array.isArray(protocols) && protocols.includes('vite-hmr')) ||
+              (typeof url === 'string' && url.includes('token='));
+            if (isViteHmr) {
+              const listeners = {};
+              const dummy = {
+                readyState: 1, // OPEN
+                OPEN: 1,
+                CLOSED: 3,
+                CLOSING: 2,
+                CONNECTING: 0,
+                addEventListener: function(evt, cb) {
+                  listeners[evt] = listeners[evt] || [];
+                  listeners[evt].push(cb);
+                  if (evt === 'open') {
+                    setTimeout(function() { cb({ type: 'open' }); }, 0);
+                  }
+                },
+                removeEventListener: function(evt, cb) {
+                  if (listeners[evt]) {
+                    listeners[evt] = listeners[evt].filter(function(f) { return f !== cb; });
+                  }
+                },
+                send: function() {},
+                close: function() {
+                  dummy.readyState = 3;
+                }
+              };
+              return dummy;
+            }
+            return new OrigWebSocket(url, protocols);
+          };
+          window.WebSocket.prototype = OrigWebSocket.prototype;
+        }
+
+        window.addEventListener('unhandledrejection', function(event) {
+          const reason = event && event.reason;
+          const msg = (reason && reason.message) || String(reason || '');
+          const stack = (reason && reason.stack) || '';
+          if (msg.includes('WebSocket') || stack.includes('@vite/client')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('error', function(event) {
+          const msg = (event && event.message) || '';
+          const filename = (event && event.filename) || '';
+          if (msg.includes('WebSocket') || filename.includes('@vite/client')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
