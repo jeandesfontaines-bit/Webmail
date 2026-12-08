@@ -29,7 +29,6 @@ import {
   sendGmailMessage,
   createGmailDraft,
   modifyGmailLabels,
-  fetchGmailAttachment,
 } from './services/gmail';
 import {
   filterEmails,
@@ -39,8 +38,9 @@ import {
 
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
-import { MorningDigestCard } from './components/MorningDigestCard';
 import { InboxListView, InboxListViewRef } from './components/InboxListView';
+import { EmailReaderPanel } from './components/EmailReaderPanel';
+import { MorningDigestCard } from './components/MorningDigestCard';
 import { InboxCleanupView } from './components/InboxCleanupView';
 import { ReplyDeskView } from './components/ReplyDeskView';
 import { ActivityLogDrawer } from './components/ActivityLogDrawer';
@@ -49,7 +49,7 @@ import { EmailDetailModal } from './components/EmailDetailModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { SettingsModal } from './components/SettingsModal';
 
-import { Sparkles, RefreshCw } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 export default function App() {
   const [emails, setEmails] = useState<EmailMessage[]>([]);
@@ -134,7 +134,7 @@ export default function App() {
     }, 4000);
   }, []);
 
-  // Load Gmail messages (supporting native q=... search syntax)
+  // Load Gmail messages
   const loadGmailMessages = useCallback(async (token?: string, query?: string) => {
     const accessToken = token || getCachedAccessToken();
     if (!accessToken) return;
@@ -218,9 +218,7 @@ export default function App() {
       setAiSortProgress(p);
     }
 
-    // Process sorting & rules
     const updated = emails.map((e) => {
-      // Check whitelist
       const isWhitelisted = settings.whitelist.some(
         (w) => e.senderEmail.toLowerCase().includes(w) || e.senderName.toLowerCase().includes(w)
       );
@@ -237,7 +235,7 @@ export default function App() {
       setAiSortProgress(0);
       showToast(
         settings.dryRunMode
-          ? 'Tri IA terminé (Mode Test / Dry-Run actif : aucun message supprimé).'
+          ? 'Tri IA terminé (Mode Test / Dry-Run actif).'
           : 'Tri IA et application des règles réalisés avec succès.'
       );
     }, 400);
@@ -281,14 +279,12 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 200));
     }
 
-    // Remove purged emails from inbox state if real mode
     if (!settings.dryRunMode) {
       const purgedIds = oldEmails.slice(0, processed).map((e) => e.id);
       setEmails((prev) => prev.map((e) => (purgedIds.includes(e.id) ? { ...e, status: 'trashed' } : e)));
     }
   };
 
-  // Toggle Mode
   const handleToggleMode = (newMode: AssistantMode) => {
     setMode(newMode);
     if (newMode === 'act') {
@@ -303,17 +299,15 @@ export default function App() {
             trashGmailMessage(token, id).catch(console.error);
           });
         }
-
         showToast(`Mode Actif : ${sweepResult.affectedCount} spams nettoyés.`);
       } else {
         showToast('Mode Actif : Aucun spam à nettoyer.');
       }
     } else {
-      showToast('Mode Suggestion actif : Validation requise.');
+      showToast('Mode Suggestion actif.');
     }
   };
 
-  // Trashing
   const requestTrashEmails = useCallback(
     (emailIds: string[]) => {
       const targetEmails = emails.filter((e) => emailIds.includes(e.id));
@@ -324,9 +318,7 @@ export default function App() {
       setConfirmModal({
         isOpen: true,
         title: `Supprimer ${emailIds.length} message${emailIds.length === 1 ? '' : 's'} ?`,
-        message: settings.dryRunMode
-          ? 'Mode Test actif : Le message sera étiqueté 🧪 Test Poubelle sans suppression réelle.'
-          : 'Ces messages seront déplacés vers la Corbeille.',
+        message: 'Ces messages seront déplacés vers la Corbeille.',
         confirmLabel: `Supprimer (${emailIds.length})`,
         type: 'danger',
         affectedItems: titles,
@@ -336,6 +328,9 @@ export default function App() {
           setEmails((prev) =>
             prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'trashed' } : e))
           );
+          if (detailEmail && emailIds.includes(detailEmail.id)) {
+            setDetailEmail(null);
+          }
 
           const record: AssistantActionRecord = {
             id: `trash-${Date.now()}`,
@@ -360,15 +355,17 @@ export default function App() {
         },
       });
     },
-    [emails, isLiveGmail, settings.dryRunMode, showToast]
+    [emails, isLiveGmail, settings.dryRunMode, showToast, detailEmail]
   );
 
-  // Bulk Archive
   const handleBulkArchive = useCallback(
     (emailIds: string[]) => {
       setEmails((prev) =>
         prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'archived' } : e))
       );
+      if (detailEmail && emailIds.includes(detailEmail.id)) {
+        setDetailEmail(null);
+      }
 
       const record: AssistantActionRecord = {
         id: `archive-${Date.now()}`,
@@ -391,7 +388,7 @@ export default function App() {
 
       showToast(`${emailIds.length} message(s) archivé(s).`);
     },
-    [isLiveGmail, settings.dryRunMode, showToast]
+    [isLiveGmail, settings.dryRunMode, showToast, detailEmail]
   );
 
   const handleSingleArchive = useCallback(
@@ -401,60 +398,40 @@ export default function App() {
     [handleBulkArchive]
   );
 
-  // Send Reply
   const requestSendReply = (emailId: string, replyText: string) => {
     const targetEmail = emails.find((e) => e.id === emailId);
     if (!targetEmail) return;
 
-    setConfirmModal({
-      isOpen: true,
-      title: 'Envoyer la réponse ?',
-      message: `Envoyer à ${targetEmail.senderName} (${targetEmail.senderEmail}) concernant "${targetEmail.subject}" ?`,
-      confirmLabel: 'Envoyer',
-      type: 'primary',
-      affectedItems: [
-        `Destinataire : ${targetEmail.senderEmail}`,
-        `Sujet : Re: ${targetEmail.subject}`,
-        `Message : "${replyText.slice(0, 90)}..."`,
-      ],
-      onConfirm: async () => {
-        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+    setEmails((prev) =>
+      prev.map((e) => (e.id === emailId ? { ...e, status: 'replied', isRead: true, category: 'general' } : e))
+    );
 
-        setEmails((prev) =>
-          prev.map((e) => (e.id === emailId ? { ...e, status: 'replied', isRead: true, category: 'general' } : e))
-        );
+    const record: AssistantActionRecord = {
+      id: `send-${Date.now()}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      type: 'send_reply',
+      title: `Réponse envoyée à ${targetEmail.senderName}`,
+      details: `Re: ${targetEmail.subject}`,
+      targetEmailIds: [emailId],
+      isUndone: false,
+      canUndo: false,
+    };
+    setActions((prev) => [record, ...prev]);
 
-        const record: AssistantActionRecord = {
-          id: `send-${Date.now()}`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          type: 'send_reply',
-          title: `Réponse envoyée à ${targetEmail.senderName}`,
-          details: `Re: ${targetEmail.subject}`,
-          targetEmailIds: [emailId],
-          isUndone: false,
-          canUndo: false,
-        };
-        setActions((prev) => [record, ...prev]);
-
-        const token = getCachedAccessToken();
-        if (token && isLiveGmail) {
-          try {
-            await sendGmailMessage(
-              token,
-              targetEmail.senderEmail,
-              targetEmail.subject,
-              replyText,
-              targetEmail.threadId
-            );
-            showToast(`Réponse envoyée via Gmail à ${targetEmail.senderName}`);
-          } catch (err: any) {
-            showToast(`Erreur d'envoi Gmail : ${err.message || 'Échec'}`);
-          }
-        } else {
-          showToast(`Réponse envoyée à ${targetEmail.senderName}`);
-        }
-      },
-    });
+    const token = getCachedAccessToken();
+    if (token && isLiveGmail) {
+      sendGmailMessage(
+        token,
+        targetEmail.senderEmail,
+        targetEmail.subject,
+        replyText,
+        targetEmail.threadId
+      )
+        .then(() => showToast(`Réponse envoyée à ${targetEmail.senderName}`))
+        .catch((err) => showToast(`Erreur d'envoi Gmail : ${err.message || 'Échec'}`));
+    } else {
+      showToast(`Réponse envoyée à ${targetEmail.senderName}`);
+    }
   };
 
   const handleSaveDraft = async (emailId: string, replyText: string) => {
@@ -478,20 +455,6 @@ export default function App() {
     } else {
       showToast(`Brouillon enregistré pour ${targetEmail.senderName}`);
     }
-  };
-
-  const handleSkipReply = (emailId: string) => {
-    setEmails((prev) =>
-      prev.map((e) => (e.id === emailId ? { ...e, category: 'general', isRead: true } : e))
-    );
-    showToast('Message retiré de la file de réponse.');
-  };
-
-  const handleMarkActionDone = (emailId: string) => {
-    setEmails((prev) =>
-      prev.map((e) => (e.id === emailId ? { ...e, isRead: true, category: 'general' } : e))
-    );
-    showToast('Action marquée comme terminée.');
   };
 
   const handleUndoAction = async (actionId: string) => {
@@ -562,7 +525,6 @@ export default function App() {
     [activeInboxEmails]
   );
 
-  // Filter based on activeTab & categoryFilter
   const displayedEmails = useMemo(() => {
     let list = activeInboxEmails;
     if (activeTab === 'drafts') {
@@ -593,14 +555,14 @@ export default function App() {
     return sortEmails(filtered, currentSort);
   }, [emails, activeInboxEmails, activeTab, categoryFilter, searchQuery, currentSort]);
 
-  // Keep selected index in bounds
+  // Keep selected index in bounds and update detailEmail automatically
   useEffect(() => {
     if (selectedIndex >= displayedEmails.length) {
       setSelectedIndex(Math.max(0, displayedEmails.length - 1));
     }
   }, [displayedEmails.length, selectedIndex]);
 
-  const selectedEmail = displayedEmails[selectedIndex] || null;
+  const currentSelectedEmail = displayedEmails[selectedIndex] || null;
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -616,7 +578,7 @@ export default function App() {
         return;
       }
 
-      if (confirmModal.isOpen || detailEmail || isSettingsOpen) return;
+      if (confirmModal.isOpen || isSettingsOpen) return;
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
@@ -654,35 +616,18 @@ export default function App() {
         return;
       }
 
-      if (e.key === 'Enter' || e.key === 'o') {
-        if (selectedEmail) {
-          e.preventDefault();
-          setDetailEmail(selectedEmail);
-        }
-        return;
-      }
-
       if (e.key === 'e') {
-        if (selectedEmail) {
+        if (currentSelectedEmail) {
           e.preventDefault();
-          handleSingleArchive(selectedEmail.id);
+          handleSingleArchive(currentSelectedEmail.id);
         }
         return;
       }
 
       if (e.key === 'd' || e.key === 'Delete') {
-        if (selectedEmail) {
+        if (currentSelectedEmail) {
           e.preventDefault();
-          requestTrashEmails([selectedEmail.id]);
-        }
-        return;
-      }
-
-      if (e.key === 'r') {
-        if (selectedEmail) {
-          e.preventDefault();
-          setSelectedReplyEmailId(selectedEmail.id);
-          setActiveTab('replydesk');
+          requestTrashEmails([currentSelectedEmail.id]);
         }
         return;
       }
@@ -690,7 +635,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [displayedEmails, selectedIndex, selectedEmail, confirmModal.isOpen, detailEmail, isSettingsOpen, isShortcutsOpen, searchQuery, handleSingleArchive, requestTrashEmails]);
+  }, [displayedEmails, selectedIndex, currentSelectedEmail, confirmModal.isOpen, isSettingsOpen, isShortcutsOpen, searchQuery, handleSingleArchive, requestTrashEmails]);
 
   const userName = user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || '';
   const digest = useMemo(
@@ -699,7 +644,7 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#fafaf8] text-stone-900 font-sans antialiased flex flex-col selection:bg-stone-200 overflow-x-hidden">
+    <div className="min-h-screen bg-white text-[#171717] font-sans antialiased flex flex-col selection:bg-stone-200 overflow-x-hidden">
       {/* Header */}
       <Header
         user={user}
@@ -716,9 +661,9 @@ export default function App() {
         onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
       />
 
-      {/* Main Shell */}
+      {/* Main Shell: 3 Columns Fluid (Sidebar | Email List | Reader & AI Draft Panel) */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Sidebar */}
+        {/* Column 1: Sidebar */}
         <Sidebar
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -746,77 +691,86 @@ export default function App() {
           onCloseMobile={() => setIsMobileMenuOpen(false)}
         />
 
-        {/* Content Workspace */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-6">
+        {/* Content Workspace / Columns 2 & 3 */}
+        <main className="flex-1 flex overflow-hidden bg-white">
           {(activeTab === 'inbox' || activeTab === 'drafts' || activeTab === 'sent' || activeTab === 'trash') && (
-            <InboxListView
-              ref={inboxListRef}
-              emails={displayedEmails}
-              allActiveCount={activeInboxEmails.length}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              onClearSearch={() => setSearchQuery('')}
-              currentSort={currentSort}
-              onSortChange={setCurrentSort}
-              categoryFilter={categoryFilter}
-              onCategoryFilterChange={setCategoryFilter}
-              selectedIndex={selectedIndex}
-              onSelectIndex={setSelectedIndex}
-              onOpenDetail={(email) => {
-                setDetailEmail(email);
-                if (!email.isRead) {
-                  setEmails((prev) =>
-                    prev.map((e) => (e.id === email.id ? { ...e, isRead: true } : e))
-                  );
-                }
-              }}
-              onArchive={handleSingleArchive}
-              onTrash={(id) => requestTrashEmails([id])}
-              onReplyDesk={(id) => {
-                setSelectedReplyEmailId(id);
-                setActiveTab('replydesk');
-              }}
-              isAuthenticated={Boolean(user)}
-              isAuthLoading={isAuthLoading}
-              onSignIn={handleSignIn}
-              onBulkCleanJunk={() => {
-                const junkIds = activeInboxEmails
-                  .filter((e) => e.category === 'newsletter' || e.category === 'spam')
-                  .map((e) => e.id);
-                if (junkIds.length > 0) requestTrashEmails(junkIds);
-              }}
-              junkCount={newsletterCount + spamCount}
-            />
+            <>
+              {/* Column 2: Email List (380px) */}
+              <InboxListView
+                ref={inboxListRef}
+                emails={displayedEmails}
+                allActiveCount={activeInboxEmails.length}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                currentSort={currentSort}
+                onSortChange={setCurrentSort}
+                categoryFilter={categoryFilter}
+                onCategoryFilterChange={setCategoryFilter}
+                selectedIndex={selectedIndex}
+                onSelectIndex={setSelectedIndex}
+                onSelectEmail={(email) => {
+                  setDetailEmail(email);
+                  if (!email.isRead) {
+                    setEmails((prev) =>
+                      prev.map((e) => (e.id === email.id ? { ...e, isRead: true } : e))
+                    );
+                  }
+                }}
+                isAuthenticated={Boolean(user)}
+                isAuthLoading={isAuthLoading}
+                onSignIn={handleSignIn}
+                onBulkCleanJunk={() => {
+                  const junkIds = activeInboxEmails
+                    .filter((e) => e.category === 'newsletter' || e.category === 'spam')
+                    .map((e) => e.id);
+                  if (junkIds.length > 0) requestTrashEmails(junkIds);
+                }}
+                junkCount={newsletterCount + spamCount}
+              />
+
+              {/* Column 3: Reader & AI Draft Panel (Desktop: inline right of list, Mobile: modal or full width) */}
+              <div className="hidden md:flex flex-1 overflow-hidden bg-white">
+                <EmailReaderPanel
+                  email={currentSelectedEmail}
+                  onArchive={handleSingleArchive}
+                  onTrash={(id) => requestTrashEmails([id])}
+                  onSendReply={requestSendReply}
+                  onSaveDraft={handleSaveDraft}
+                  showToast={showToast}
+                />
+              </div>
+            </>
           )}
 
           {activeTab === 'digest' && (
-            <div className="max-w-4xl mx-auto">
+            <div className="flex-1 overflow-y-auto p-6 bg-white max-w-4xl mx-auto">
               <MorningDigestCard
                 digest={digest}
-                onOpenReplyDesk={(id) => {
-                  setSelectedReplyEmailId(id);
-                  setActiveTab('replydesk');
-                }}
+                onOpenReplyDesk={() => setActiveTab('replydesk')}
                 onOpenCleanup={() => setActiveTab('cleanup')}
                 onOpenInbox={() => setActiveTab('inbox')}
                 onSelectEmail={(e) => setDetailEmail(e)}
                 emails={emails}
-                onMarkDone={handleMarkActionDone}
+                onMarkDone={(id) => {
+                  setEmails((prev) =>
+                    prev.map((e) => (e.id === id ? { ...e, isRead: true, category: 'general' } : e))
+                  );
+                }}
               />
             </div>
           )}
 
           {activeTab === 'cleanup' && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="flex-1 overflow-y-auto p-6 bg-white max-w-5xl mx-auto space-y-4">
               <div>
-                <h2 className="text-lg font-bold tracking-tight text-stone-900">
+                <h2 className="text-lg font-bold tracking-tight text-[#171717]">
                   Nettoyage & Désabonnement
                 </h2>
                 <p className="text-xs text-stone-500">
                   Regroupe les newsletters et spams avec option de désabonnement en 1 clic.
                 </p>
               </div>
-
               <InboxCleanupView
                 emails={emails}
                 onBulkTrash={(ids) => requestTrashEmails(ids)}
@@ -829,36 +783,53 @@ export default function App() {
           )}
 
           {activeTab === 'replydesk' && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="flex-1 overflow-y-auto p-6 bg-white max-w-5xl mx-auto space-y-4">
               <div>
-                <h2 className="text-lg font-bold tracking-tight text-stone-900">
+                <h2 className="text-lg font-bold tracking-tight text-[#171717]">
                   Réponses Express
                 </h2>
                 <p className="text-xs text-stone-500">
                   Relecture et personnalisation des brouillons préparés par Gemini.
                 </p>
               </div>
-
               <ReplyDeskView
                 emails={emails}
                 initialSelectedEmailId={selectedReplyEmailId}
                 onSendReply={requestSendReply}
                 onSaveDraft={handleSaveDraft}
-                onSkipReply={handleSkipReply}
+                onSkipReply={(id) => {
+                  setEmails((prev) =>
+                    prev.map((e) => (e.id === id ? { ...e, category: 'general', isRead: true } : e))
+                  );
+                  showToast('Message retiré de la file.');
+                }}
               />
             </div>
           )}
         </main>
       </div>
 
+      {/* Mobile Email Detail Modal (when user clicks an email on mobile screen) */}
+      <EmailDetailModal
+        email={detailEmail}
+        isOpen={Boolean(detailEmail) && (typeof window !== 'undefined' && window.innerWidth < 768)}
+        onClose={() => setDetailEmail(null)}
+        onReply={(id) => {
+          setSelectedReplyEmailId(id);
+          setActiveTab('replydesk');
+        }}
+        onTrash={(id) => requestTrashEmails([id])}
+        onArchive={(id) => handleSingleArchive(id)}
+      />
+
       {/* Toast Notification */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-900 px-4 py-2.5 text-xs text-stone-100 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-stone-800 bg-[#171717] px-4 py-2.5 text-xs text-stone-100 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
         >
-          <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
+          <Sparkles className="h-4 w-4 text-stone-300 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -889,19 +860,6 @@ export default function App() {
         affectedItems={confirmModal.affectedItems}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
-      />
-
-      {/* Email Detail Reading View Modal */}
-      <EmailDetailModal
-        email={detailEmail}
-        isOpen={Boolean(detailEmail)}
-        onClose={() => setDetailEmail(null)}
-        onReply={(id) => {
-          setSelectedReplyEmailId(id);
-          setActiveTab('replydesk');
-        }}
-        onTrash={(id) => requestTrashEmails([id])}
-        onArchive={(id) => handleSingleArchive(id)}
       />
 
       {/* Activity Log Drawer */}
