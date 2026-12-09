@@ -7,6 +7,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { User } from 'firebase/auth';
 import {
   EmailMessage,
+  EmailAttachment,
   AssistantMode,
   AssistantActionRecord,
   AppSettings,
@@ -26,6 +27,7 @@ import {
 import { ClassifiedAuthError } from './services/authError';
 import {
   fetchGmailInboxPage,
+  fetchGmailAttachment,
   trashGmailMessage,
   untrashGmailMessage,
   sendGmailMessage,
@@ -34,6 +36,12 @@ import {
   executeListUnsubscribe,
   markGmailMessageAsSpam,
 } from './services/gmail';
+import {
+  loadOfflineInboxCache,
+  saveOfflineInboxCache,
+  clearOfflineInboxCache,
+} from './services/offlineCache';
+import { triggerAttachmentBlobDownload } from './utils/attachments';
 import {
   filterEmails,
   sortEmails,
@@ -61,6 +69,7 @@ import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { resolveGlobalShortcut } from './utils/keyboardShortcuts';
 import { SettingsModal } from './components/SettingsModal';
 import { ComposeModal } from './components/ComposeModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 import { Sparkles, AlertCircle, ExternalLink, X, PenSquare } from 'lucide-react';
 
@@ -223,13 +232,19 @@ export default function App() {
     }
   }, [gmailNextPageToken, isLoadingMore, searchQuery, showToast]);
 
-  // Listen for Firebase Auth on startup
+  // Listen for Firebase Auth on startup & hydrate offline cache
   useEffect(() => {
     const unsubscribe = initAuth(
       (authedUser, token) => {
         setUser(authedUser);
         setIsLiveGmail(true);
-        loadGmailMessages(token);
+        const cached = loadOfflineInboxCache(authedUser.uid);
+        if (cached && cached.emails.length > 0) {
+          setEmails((prev) => (prev.length === 0 ? cached.emails : prev));
+        }
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          loadGmailMessages(token);
+        }
       },
       () => {
         setUser(null);
@@ -239,7 +254,18 @@ export default function App() {
     return () => unsubscribe();
   }, [loadGmailMessages]);
 
+  // Persist bounded inbox snapshot for offline reading whenever emails update
+  useEffect(() => {
+    if (user?.uid && emails.length > 0) {
+      saveOfflineInboxCache(emails, user.uid);
+    }
+  }, [emails, user?.uid]);
+
   const handleSignIn = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast('Mode hors ligne — connexion Gmail impossible sans accès réseau.');
+      return;
+    }
     setIsAuthLoading(true);
     setAuthNotice(null);
     try {
@@ -261,6 +287,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    clearOfflineInboxCache(user?.uid);
     await logout();
     setUser(null);
     setIsLiveGmail(false);
@@ -273,6 +300,10 @@ export default function App() {
   };
 
   const handleRefresh = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast('Mode hors ligne — synchronisation impossible sans connexion.');
+      return;
+    }
     const token = getCachedAccessToken();
     if (token && isLiveGmail) {
       await loadGmailMessages(token, searchQuery);
@@ -280,6 +311,40 @@ export default function App() {
       showToast('Connectez votre compte Gmail pour synchroniser vos messages.');
     }
   };
+
+  // Download email attachment via Gmail API
+  const handleDownloadAttachment = useCallback(
+    async (emailId: string, attachment: EmailAttachment) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        showToast('Mode hors ligne — téléchargement impossible sans connexion.');
+        return;
+      }
+
+      const token = getCachedAccessToken();
+      if (!token || !isLiveGmail) {
+        showToast('Connectez votre compte Gmail pour télécharger cette pièce jointe.');
+        return;
+      }
+
+      try {
+        const result = await fetchGmailAttachment(token, emailId, attachment.attachmentId);
+        if (!result.data) {
+          showToast('Pièce jointe vide ou indisponible.');
+          return;
+        }
+        triggerAttachmentBlobDownload(
+          result.data,
+          result.mimeType || attachment.mimeType,
+          attachment.filename
+        );
+        showToast(`Téléchargement : ${attachment.filename}`);
+      } catch (err: any) {
+        console.error('Attachment download failed:', err);
+        showToast(`Impossible de télécharger la pièce jointe : ${err.message || 'Erreur'}`);
+      }
+    },
+    [isLiveGmail, showToast]
+  );
 
   // Real AI Sort connected to rules + /api/ai/sort-emails (no fake setTimeout loop)
   const handleRunAiSort = async () => {
@@ -1059,7 +1124,15 @@ export default function App() {
 
       if (confirmModal.isOpen || isSettingsOpen || isComposeOpen) return;
 
-      const action = resolveGlobalShortcut(e);
+      const hasTextSelection = Boolean(window.getSelection?.()?.toString().trim());
+      const action = resolveGlobalShortcut({
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        hasTextSelection,
+      });
       if (!action) return;
 
       switch (action) {
@@ -1307,6 +1380,7 @@ export default function App() {
                     onMarkSenderSpam={(group) => requestMarkSenderSpam(group, '30d')}
                     onSendReply={requestSendReply}
                     onSaveDraft={handleSaveDraft}
+                    onDownloadAttachment={handleDownloadAttachment}
                     showToast={showToast}
                   />
                 </div>
@@ -1423,6 +1497,7 @@ export default function App() {
         }}
         onTrash={(id) => requestTrashEmails([id])}
         onArchive={(id) => handleSingleArchive(id)}
+        onDownloadAttachment={handleDownloadAttachment}
       />
 
       {/* Mobile Quick Compose FAB */}
@@ -1478,6 +1553,9 @@ export default function App() {
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
       />
+
+      {/* Offline Connectivity Banner (only rendered when offline) */}
+      <OfflineIndicator cachedCount={emails.length} />
 
       {/* Activity Log Drawer */}
       <ActivityLogDrawer

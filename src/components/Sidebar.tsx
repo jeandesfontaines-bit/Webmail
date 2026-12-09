@@ -128,6 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onComposeNew();
               onCloseMobile?.();
             }}
+            title="Nouveau message (c)"
             className="w-full h-9 flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
           >
             <PenSquare className="h-4 w-4 shrink-0" />

@@ -4,7 +4,8 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { EmailMessage } from '../types';
+import { EmailMessage, EmailAttachment } from '../types';
+import { AttachmentList } from './AttachmentList';
 import { getSenderAvatarStyle, getRowBadges } from '../utils/emailVisuals';
 import { isHtmlEmail, buildSafeSrcDoc, countRemoteImages } from '../utils/emailHtml';
 import { X, Trash2, Archive, Reply, AlertCircle, ImageOff } from 'lucide-react';
@@ -16,6 +17,7 @@ interface EmailDetailModalProps {
   onReply: (emailId: string) => void;
   onTrash: (emailId: string) => void;
   onArchive: (emailId: string) => void;
+  onDownloadAttachment?: (emailId: string, attachment: EmailAttachment) => Promise<void>;
 }
 
 export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
@@ -25,6 +27,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
   onReply,
   onTrash,
   onArchive,
+  onDownloadAttachment,
 }) => {
   const [showRemoteImages, setShowRemoteImages] = useState(false);
 
@@ -182,6 +185,18 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
         ) : (
           <div className="flex-1 overflow-y-auto px-5 py-4 font-sans text-sm text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">
             {email.body || email.snippet || '(Message vide)'}
+          </div>
+        )}
+
+        {/* Attachments strip (mobile/modal reader) */}
+        {onDownloadAttachment && email.attachments && email.attachments.length > 0 && (
+          <div className="pb-3">
+            <AttachmentList
+              emailId={email.id}
+              attachments={email.attachments}
+              onDownload={onDownloadAttachment}
+              compact
+            />
           </div>
         )}
 

@@ -39,7 +39,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     {
       title: 'Actions rapides',
       shortcuts: [
-        { keys: ['n'], description: 'Rédiger un nouveau message' },
+        { keys: ['c', 'ou', 'n'], description: 'Rédiger un nouveau message' },
         { keys: ['e'], description: 'Archiver le message sélectionné' },
         { keys: ['d'], description: 'Déplacer vers la corbeille' },
       ],

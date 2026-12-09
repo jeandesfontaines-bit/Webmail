@@ -42,13 +42,15 @@ export interface EmailMessage {
   references?: string;
   listUnsubscribe?: string;
   listUnsubscribePost?: string;
-  attachments?: {
-    id: string;
-    filename: string;
-    mimeType: string;
-    size: number;
-    attachmentId: string;
-  }[];
+  attachments?: EmailAttachment[];
+}
+
+export interface EmailAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  attachmentId: string;
 }
 
 export interface CustomRule {

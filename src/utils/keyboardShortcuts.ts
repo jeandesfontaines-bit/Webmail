@@ -19,6 +19,7 @@ export interface ShortcutKeyEvent {
   ctrlKey?: boolean;
   altKey?: boolean;
   shiftKey?: boolean;
+  hasTextSelection?: boolean;
 }
 
 /**
@@ -63,6 +64,9 @@ export function resolveGlobalShortcut(
   }
 
   switch (e.key) {
+    case 'c':
+      if (e.hasTextSelection) return null;
+      return 'compose_new';
     case 'n':
       return 'compose_new';
     case 'j':

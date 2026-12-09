@@ -23,6 +23,7 @@ import {
   Reply,
   Trash2,
   Loader2,
+  Paperclip,
 } from 'lucide-react';
 
 interface InboxListViewProps {
@@ -313,12 +314,23 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                             </span>
                           )}
                         </div>
-                        <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                          {new Date(email.date).toLocaleDateString('fr-FR', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {email.attachments && email.attachments.length > 0 && (
+                            <span
+                              title={`${email.attachments.length} pièce${email.attachments.length > 1 ? 's' : ''} jointe${email.attachments.length > 1 ? 's' : ''}`}
+                              aria-label={`${email.attachments.length} pièce${email.attachments.length > 1 ? 's' : ''} jointe${email.attachments.length > 1 ? 's' : ''}`}
+                              className="inline-flex items-center text-neutral-400"
+                            >
+                              <Paperclip className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                          <span className="text-xs tabular-nums text-neutral-500">
+                            {new Date(email.date).toLocaleDateString('fr-FR', {
+                              day: 'numeric',
+                              month: 'short',
+                            })}
+                          </span>
+                        </div>
                       </div>
 
                       {isCompact ? (

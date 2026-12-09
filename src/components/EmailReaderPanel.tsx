@@ -4,7 +4,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { EmailMessage } from '../types';
+import { EmailMessage, EmailAttachment } from '../types';
+import { AttachmentList } from './AttachmentList';
 import { generateAiDraftResponse } from '../services/aiDraft';
 import { generateDraftResponse } from '../services/assistant';
 import {
@@ -44,6 +45,7 @@ interface EmailReaderPanelProps {
   onMarkSenderSpam?: (group: SenderGroup) => void;
   onSendReply: (emailId: string, replyText: string) => void;
   onSaveDraft: (emailId: string, replyText: string) => void;
+  onDownloadAttachment?: (emailId: string, attachment: EmailAttachment) => Promise<void>;
   onClose?: () => void;
   showToast: (msg: string) => void;
 }
@@ -59,6 +61,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   onMarkSenderSpam,
   onSendReply,
   onSaveDraft,
+  onDownloadAttachment,
   onClose,
   showToast,
 }) => {
@@ -405,6 +408,15 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
             <div className="whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-[1.65]">
               {email.body || email.snippet || '(Message vide)'}
             </div>
+          )}
+
+          {/* Attachments strip */}
+          {onDownloadAttachment && email.attachments && email.attachments.length > 0 && (
+            <AttachmentList
+              emailId={email.id}
+              attachments={email.attachments}
+              onDownload={onDownloadAttachment}
+            />
           )}
         </div>
 

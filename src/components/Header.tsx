@@ -6,6 +6,7 @@
 import React from 'react';
 import { User } from 'firebase/auth';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { PWAInstallButton } from './PWAInstallButton';
 import { SidebarTab } from './Sidebar';
 import {
   RefreshCw,
@@ -71,8 +72,10 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </div>
 
-        {/* Right Action Bar: Ghost utility icon controls + Account */}
+        {/* Right Action Bar: PWA Install + Ghost utility icon controls + Account */}
         <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+          <PWAInstallButton />
+
           <button
             type="button"
             onClick={onOpenShortcuts}
