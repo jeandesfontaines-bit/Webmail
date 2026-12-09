@@ -3,16 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppSettings, CustomRule, EmailCategory } from '../types';
-import { X, Sliders, ShieldCheck, Trash2, Plus, AlertCircle, Play, Pause, Square } from 'lucide-react';
+import { X, Sliders, ShieldCheck, Trash2, Square } from 'lucide-react';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: AppSettings;
   onSaveSettings: (newSettings: AppSettings) => void;
-  onRunPurgeOlderThan7Days: (onProgress: (progress: number, count: number) => void, shouldStopRef: { current: boolean }) => Promise<void>;
+  onRunPurgeOlderThan7Days: (
+    onProgress: (progress: number, count: number) => void,
+    shouldStopRef: { current: boolean }
+  ) => Promise<void>;
   showToast: (msg: string) => void;
 }
 
@@ -24,8 +27,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRunPurgeOlderThan7Days,
   showToast,
 }) => {
-  if (!isOpen) return null;
-
   const [dryRunMode, setDryRunMode] = useState<boolean>(settings.dryRunMode);
   const [autoUnsubscribe, setAutoUnsubscribe] = useState<boolean>(settings.autoUnsubscribe);
   const [whitelistInput, setWhitelistInput] = useState<string>('');
@@ -35,11 +36,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [targetCategory, setTargetCategory] = useState<EmailCategory>('assura');
   const [customRules, setCustomRules] = useState<CustomRule[]>(settings.customRules);
 
-  // Purge state
   const [isPurging, setIsPurging] = useState<boolean>(false);
   const [purgeProgress, setPurgeProgress] = useState<number>(0);
   const [purgedCount, setPurgedCount] = useState<number>(0);
   const shouldStopPurgeRef = React.useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDryRunMode(settings.dryRunMode);
+      setAutoUnsubscribe(settings.autoUnsubscribe);
+      setWhitelist(settings.whitelist);
+      setCustomRules(settings.customRules);
+    }
+  }, [isOpen, settings]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
 
   const handleAddWhitelist = () => {
     if (!whitelistInput.trim()) return;
@@ -77,7 +97,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       whitelist,
       customRules,
     });
-    showToast('Paramètres et règles enregistrés avec succès.');
+    showToast('Paramètres et règles enregistrés.');
     onClose();
   };
 
@@ -87,12 +107,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPurgedCount(0);
     shouldStopPurgeRef.current = false;
 
+    let finalCount = 0;
     try {
       await onRunPurgeOlderThan7Days((progress, count) => {
+        finalCount = count;
         setPurgeProgress(progress);
         setPurgedCount(count);
       }, shouldStopPurgeRef);
-      showToast(`Purge terminée : ${purgedCount} messages traités.`);
+      showToast(`Purge terminée : ${finalCount} message(s) traité(s).`);
     } catch (err: any) {
       showToast(`Erreur lors de la purge : ${err.message || 'Erreur'}`);
     } finally {
@@ -103,37 +125,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleStopPurge = () => {
     shouldStopPurgeRef.current = true;
     setIsPurging(false);
-    showToast('Purge interrompue par l\'utilisateur.');
+    showToast("Purge interrompue par l'utilisateur.");
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 backdrop-blur-[2px] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-stone-50/50">
-          <div className="flex items-center gap-2">
-            <Sliders className="h-4 w-4 text-stone-700" />
-            <h3 className="text-sm font-bold text-stone-900">Réglages, Sécurité & Règles IA</h3>
+        <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4 bg-neutral-50">
+          <div className="flex items-center gap-2.5">
+            <Sliders className="h-4 w-4 text-blue-600" />
+            <h3 id="settings-modal-title" className="text-[15px] font-bold text-neutral-900">
+              Règles & Réglages
+            </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700 transition-colors"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
+            aria-label="Fermer les réglages"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6 overflow-y-auto flex-1 text-xs">
-          {/* Mode Test (Dry-Run) Switch */}
-          <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/70 p-4">
+        <div className="p-6 space-y-6 overflow-y-auto flex-1 text-[13px]">
+          {/* Mode Test (Dry-Run) */}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
             <div>
-              <div className="font-semibold text-stone-900 flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-amber-600" />
+              <div className="font-semibold text-neutral-900 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-blue-600" />
                 <span>Mode Test (Dry-Run)</span>
               </div>
-              <p className="mt-0.5 text-stone-500">
-                Applique uniquement les libellés 🧪 Test Spam et 🧪 Test Poubelle sans rien supprimer ni archiver tant que le mode réel n'est pas activé.
+              <p className="mt-0.5 text-neutral-500">
+                Prévisualise le tri sans supprimer ni archiver vos messages dans Gmail.
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -142,17 +177,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 checked={dryRunMode}
                 onChange={(e) => setDryRunMode(e.target.checked)}
                 className="sr-only peer"
+                aria-label="Activer le mode test Dry-Run"
               />
-              <div className="w-9 h-5 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+              <div className="w-10 h-5 bg-neutral-300 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600" />
             </label>
           </div>
 
-          {/* Auto-Unsubscribe Switch */}
-          <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/70 p-4">
+          {/* Auto-Unsubscribe */}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
             <div>
-              <div className="font-semibold text-stone-900">Désabonnement automatique (One-Click)</div>
-              <p className="mt-0.5 text-stone-500">
-                Déclenche automatiquement les requêtes List-Unsubscribe lors du tri des newsletters et publicités.
+              <div className="font-semibold text-neutral-900">Désabonnement automatique</div>
+              <p className="mt-0.5 text-neutral-500">
+                Déclenche les requêtes List-Unsubscribe lors du tri des newsletters et publicités.
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -161,27 +197,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 checked={autoUnsubscribe}
                 onChange={(e) => setAutoUnsubscribe(e.target.checked)}
                 className="sr-only peer"
+                aria-label="Activer le désabonnement automatique"
               />
-              <div className="w-9 h-5 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+              <div className="w-10 h-5 bg-neutral-300 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600" />
             </label>
           </div>
 
-          {/* Whitelist Manager */}
+          {/* Whitelist */}
           <div className="space-y-2">
-            <div className="font-semibold text-stone-900">Liste blanche (Expéditeurs prioritaires)</div>
-            <p className="text-stone-500">Tout expéditeur ou domaine présent ici passe directement en Prioritaires (Action Requise).</p>
+            <div className="font-semibold text-neutral-900">
+              Liste blanche (Expéditeurs prioritaires)
+            </div>
+            <p className="text-neutral-500">
+              Tout expéditeur ou domaine listé ici passe automatiquement en Prioritaires.
+            </p>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={whitelistInput}
                 onChange={(e) => setWhitelistInput(e.target.value)}
-                placeholder="ex: boss@entreprise.com ou client.fr"
-                className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs focus:outline-hidden focus:border-stone-400"
+                placeholder="ex: boss@entreprise.ch ou client.fr"
+                aria-label="Ajouter un expéditeur ou domaine prioritaire"
+                className="flex-1 rounded-lg border border-neutral-200 px-3 py-2 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden focus:border-blue-500 focus:ring-2 focus:ring-blue-600/15"
               />
               <button
                 type="button"
                 onClick={handleAddWhitelist}
-                className="rounded-lg bg-stone-900 px-3 py-2 text-white font-medium hover:bg-stone-800 transition-colors"
+                className="rounded-lg bg-neutral-900 hover:bg-neutral-800 px-3.5 py-2 text-white font-medium transition-colors"
               >
                 Ajouter
               </button>
@@ -191,15 +233,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {whitelist.map((item) => (
                   <span
                     key={item}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 border border-stone-200 px-2.5 py-1 text-stone-800"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-100 border border-neutral-200 px-2.5 py-1 text-neutral-800"
                   >
                     <span>{item}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveWhitelist(item)}
-                      className="text-stone-400 hover:text-rose-600"
+                      className="text-neutral-400 hover:text-rose-600"
+                      aria-label={`Retirer ${item} de la liste blanche`}
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </span>
                 ))}
@@ -207,32 +250,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
-          {/* Custom Rules Manager */}
+          {/* Custom Rules */}
           <div className="space-y-2">
-            <div className="font-semibold text-stone-900">Règles de routage personnalisées</div>
-            <p className="text-stone-500">Associez un domaine ou expéditeur à un dossier spécifique.</p>
-            <div className="flex gap-2">
+            <div className="font-semibold text-neutral-900">Règles de routage par domaine</div>
+            <p className="text-neutral-500">Associez un domaine à une catégorie spécifique.</p>
+            <div className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
                 placeholder="ex: mybank.ch"
-                className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs focus:outline-hidden focus:border-stone-400"
+                aria-label="Domaine à associer"
+                className="flex-1 rounded-lg border border-neutral-200 px-3 py-2 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden focus:border-blue-500 focus:ring-2 focus:ring-blue-600/15"
               />
               <select
                 value={targetCategory}
                 onChange={(e) => setTargetCategory(e.target.value as EmailCategory)}
-                className="rounded-lg border border-stone-200 px-3 py-2 text-xs bg-white"
+                aria-label="Catégorie cible"
+                className="rounded-lg border border-neutral-200 px-3 py-2 text-[13px] bg-white text-neutral-800"
               >
-                <option value="assura">🏥 Assura</option>
-                <option value="yuh">💳 Yuh</option>
-                <option value="icloud">🍎 iCloud</option>
-                <option value="info">📄 Info / Lu</option>
+                <option value="assura">Assura</option>
+                <option value="yuh">Yuh</option>
+                <option value="icloud">iCloud</option>
+                <option value="info">Info & Reçus</option>
               </select>
               <button
                 type="button"
                 onClick={handleAddRule}
-                className="rounded-lg bg-stone-900 px-3 py-2 text-white font-medium hover:bg-stone-800 transition-colors"
+                className="rounded-lg bg-neutral-900 hover:bg-neutral-800 px-3.5 py-2 text-white font-medium transition-colors whitespace-nowrap"
               >
                 Créer la règle
               </button>
@@ -242,17 +287,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {customRules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between rounded-lg bg-stone-50 border border-stone-200 p-2 text-stone-800"
+                    className="flex items-center justify-between rounded-lg bg-neutral-50 border border-neutral-200 px-3 py-2 text-neutral-800"
                   >
                     <span>
-                      Domaine : <strong>{rule.domain}</strong> → Dossier : <strong>{rule.targetCategory}</strong>
+                      Domaine : <strong>{rule.domain}</strong> → Catégorie :{' '}
+                      <strong>{rule.targetCategory}</strong>
                     </span>
                     <button
                       type="button"
                       onClick={() => handleRemoveRule(rule.id)}
-                      className="text-stone-400 hover:text-rose-600"
+                      className="text-neutral-400 hover:text-rose-600"
+                      aria-label={`Supprimer la règle ${rule.domain}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 ))}
@@ -260,20 +307,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
-          {/* Historical Purge (> 7 days) */}
-          <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Historical Purge */}
+          <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="font-semibold text-rose-950">Purge de l'historique (&gt; 7 jours)</div>
                 <p className="mt-0.5 text-rose-800/80">
-                  Nettoie par lots de 20 e-mails les anciens messages non essentiels pour garder une boîte légère.
+                  Nettoie par lots les anciens messages non prioritaires.
                 </p>
               </div>
               {!isPurging ? (
                 <button
                   type="button"
                   onClick={handleStartPurge}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold px-3.5 py-2 transition-colors shadow-2xs shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold px-3.5 py-2 transition-colors shrink-0"
                 >
                   <Trash2 className="h-4 w-4" />
                   <span>Lancer la purge</span>
@@ -282,7 +329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={handleStopPurge}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 transition-colors shadow-2xs shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 transition-colors shrink-0"
                 >
                   <Square className="h-4 w-4" />
                   <span>Arrêter ({purgeProgress}%)</span>
@@ -292,13 +339,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {isPurging && (
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-rose-900 font-medium">
+                <div className="flex justify-between font-mono text-xs tabular-nums text-rose-900 font-medium">
                   <span>Progression : {purgeProgress}%</span>
-                  <span>{purgedCount} messages traités</span>
+                  <span>{purgedCount} traités</span>
                 </div>
                 <div className="h-2 w-full bg-rose-200 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-rose-600 transition-all duration-300"
+                    className="h-full bg-rose-600 transition-all duration-200"
                     style={{ width: `${purgeProgress}%` }}
                   />
                 </div>
@@ -308,20 +355,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-stone-100 px-6 py-3.5 bg-stone-50/50">
+        <div className="flex items-center justify-end gap-2 border-t border-neutral-200 px-6 py-3.5 bg-neutral-50">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium text-stone-700 hover:bg-stone-50 transition-colors"
+            className="rounded-lg px-4 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
           >
             Annuler
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="rounded-lg bg-stone-900 px-4 py-2 font-semibold text-white hover:bg-stone-800 transition-colors shadow-2xs cursor-pointer"
+            className="rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors"
           >
-            Enregistrer les modifications
+            Enregistrer
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@
 import React from 'react';
 import { User } from 'firebase/auth';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { SidebarTab } from './Sidebar';
 import {
   RefreshCw,
   History,
@@ -24,8 +25,8 @@ interface HeaderProps {
   onOpenActivityLog: () => void;
   actionCount: number;
   onOpenShortcuts: () => void;
-  activeTab: 'inbox' | 'digest' | 'cleanup' | 'replydesk' | 'drafts' | 'sent' | 'trash';
-  onTabChange: (tab: 'inbox' | 'digest' | 'cleanup' | 'replydesk' | 'drafts' | 'sent' | 'trash') => void;
+  activeTab: SidebarTab;
+  onTabChange: (tab: SidebarTab) => void;
   onOpenMobileMenu: () => void;
 }
 
@@ -50,60 +51,65 @@ export const Header: React.FC<HeaderProps> = ({
     activeTab === 'trash';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-md">
       {/* Top Bar */}
-      <div className="h-12 px-3 sm:px-6 flex items-center justify-between gap-2">
-        {/* Left: Mobile Menu Button + Brand */}
-        <div className="flex items-center gap-2 min-w-0 shrink-0">
+      <div className="h-14 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Left: Mobile Menu Button + Clean Brand Wordmark */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onOpenMobileMenu}
-            className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 transition-colors shrink-0"
+            className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 transition-colors shrink-0"
             title="Ouvrir le menu et les dossiers"
             aria-label="Ouvrir le menu"
           >
-            <Menu className="h-4 w-4" />
+            <Menu className="h-5 w-5" />
           </button>
 
-          <span className="text-sm font-bold tracking-tight text-stone-900 whitespace-nowrap shrink-0">
-            Sift Mail
+          <span className="text-[16px] font-bold tracking-tight text-neutral-900 whitespace-nowrap shrink-0 flex items-center gap-2">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
+              S
+            </span>
+            <span>Sift Mail</span>
           </span>
         </div>
 
-        {/* Right Action Bar */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Right Action Bar: Ghost utility icon controls + Account */}
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={onOpenShortcuts}
-            className="hidden sm:inline-flex h-7 items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50/80 px-2 text-xs font-medium text-stone-600 hover:bg-stone-100 transition-colors"
-            title="Keyboard shortcuts (?)"
-            aria-label="Open keyboard shortcuts"
+            className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+            title="Raccourcis clavier (?)"
+            aria-label="Ouvrir les raccourcis clavier"
           >
-            <Keyboard className="h-3 w-3 text-stone-500" />
-            <kbd className="font-mono text-[10px] text-stone-400">?</kbd>
+            <Keyboard className="h-4 w-4" />
           </button>
 
           <button
+            type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-50 hover:text-stone-900 disabled:opacity-50 transition-colors shrink-0"
-            title="Refresh messages"
-            aria-label="Refresh inbox messages"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-50 transition-colors shrink-0"
+            title="Actualiser les messages"
+            aria-label="Actualiser les messages"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-stone-900' : ''}`}
+              className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`}
             />
           </button>
 
           <button
+            type="button"
             onClick={onOpenActivityLog}
-            className="relative inline-flex h-7 sm:h-8 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors shrink-0"
-            title="View assistant activity log"
-            aria-label="View assistant activity log"
+            className="relative inline-flex h-9 items-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
+            title="Historique des actions"
+            aria-label="Historique des actions"
           >
-            <History className="h-3.5 w-3.5 text-stone-500" />
-            <span className="hidden sm:inline text-[11px]">Log</span>
+            <History className="h-4 w-4 text-neutral-500" />
+            <span className="hidden sm:inline">Journal</span>
             {actionCount > 0 && (
-              <span className="flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-stone-900 px-1 text-[9px] font-bold text-white">
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 font-mono text-[10px] font-semibold tabular-nums text-white">
                 {actionCount}
               </span>
             )}
@@ -114,16 +120,15 @@ export const Header: React.FC<HeaderProps> = ({
               href={window.location.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex h-7 sm:h-8 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 text-[11px] font-medium text-stone-600 hover:bg-stone-50 hover:text-stone-900 transition-colors shrink-0"
-              title="Open in separate tab (recommended if browser blocks sign-in in iframe)"
-              aria-label="Open in new browser tab"
+              className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
+              title="Ouvrir dans un nouvel onglet"
+              aria-label="Ouvrir dans un nouvel onglet"
             >
-              <ExternalLink className="h-3 w-3 text-stone-400" />
-              <span className="hidden md:inline">Open in Tab</span>
+              <ExternalLink className="h-4 w-4" />
             </a>
           )}
 
-          <div className="hidden sm:block h-4 w-px bg-stone-200" />
+          <div className="hidden sm:block h-5 w-px bg-neutral-200 mx-1" />
 
           <GoogleSignInButton
             user={user}
@@ -135,18 +140,18 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Mobile Tab Switcher Strip (clean second row on < md) */}
+      {/* Mobile Tab Switcher Strip */}
       <nav
         aria-label="Navigation principale mobile"
-        className="flex md:hidden items-center gap-1 px-3 py-1.5 border-t border-stone-100 bg-stone-50/70"
+        className="flex md:hidden items-center gap-1 px-3 py-1.5 border-t border-neutral-200 bg-neutral-50"
       >
         <button
           type="button"
           onClick={() => onTabChange('inbox')}
           className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium whitespace-nowrap text-center transition-colors ${
             isInboxActive
-              ? 'bg-stone-900 text-white shadow-2xs font-semibold'
-              : 'text-stone-600 hover:bg-stone-200/60'
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-neutral-600 hover:bg-neutral-200/70'
           }`}
         >
           Boîte
@@ -156,8 +161,8 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onTabChange('digest')}
           className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium whitespace-nowrap text-center transition-colors ${
             activeTab === 'digest'
-              ? 'bg-stone-900 text-white shadow-2xs font-semibold'
-              : 'text-stone-600 hover:bg-stone-200/60'
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-neutral-600 hover:bg-neutral-200/70'
           }`}
         >
           Briefing
@@ -167,8 +172,8 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onTabChange('replydesk')}
           className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium whitespace-nowrap text-center transition-colors ${
             activeTab === 'replydesk'
-              ? 'bg-stone-900 text-white shadow-2xs font-semibold'
-              : 'text-stone-600 hover:bg-stone-200/60'
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-neutral-600 hover:bg-neutral-200/70'
           }`}
         >
           Réponses
@@ -178,8 +183,8 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onTabChange('cleanup')}
           className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium whitespace-nowrap text-center transition-colors ${
             activeTab === 'cleanup'
-              ? 'bg-stone-900 text-white shadow-2xs font-semibold'
-              : 'text-stone-600 hover:bg-stone-200/60'
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-neutral-600 hover:bg-neutral-200/70'
           }`}
         >
           Nettoyage

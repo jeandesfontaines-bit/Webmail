@@ -10,27 +10,41 @@ import {
   ShieldAlert,
   Reply,
   FileText,
-  FileEdit,
+  PenSquare,
   Send,
   Trash2,
   Settings,
   Zap,
   X,
-  Keyboard,
-  Building,
+  Building2,
   CreditCard,
-  Apple,
-  Folder,
+  Cloud,
+  FileEdit,
+  AlertCircle,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
-import { AssistantMode } from '../types';
+import { AiSortStatus, AssistantMode } from '../types';
+
+export type SidebarTab =
+  | 'inbox'
+  | 'digest'
+  | 'cleanup'
+  | 'replydesk'
+  | 'drafts'
+  | 'sent'
+  | 'trash';
 
 interface SidebarProps {
-  activeTab: 'inbox' | 'digest' | 'cleanup' | 'replydesk' | 'drafts' | 'sent' | 'trash';
-  onTabChange: (tab: 'inbox' | 'digest' | 'cleanup' | 'replydesk' | 'drafts' | 'sent' | 'trash') => void;
+  activeTab: SidebarTab;
+  onTabChange: (tab: SidebarTab) => void;
   categoryFilter: string;
   onCategoryFilterChange: (category: string) => void;
   unreadCount: number;
-  draftCount: number;
+  replyDeskCount: number;
+  draftsFolderCount: number;
+  sentCount: number;
+  trashCount: number;
   urgentCount: number;
   totalActiveCount: number;
   spamCount: number;
@@ -44,9 +58,11 @@ interface SidebarProps {
   minutesSaved?: number;
   onOpenShortcuts: () => void;
   onRunAiSort: () => void;
+  onComposeNew: () => void;
   onOpenSettings: () => void;
-  isAiSorting: boolean;
-  aiSortProgress: number;
+  aiSortStatus: AiSortStatus;
+  onDismissAiSortStatus?: () => void;
+  isLiveGmail: boolean;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -57,7 +73,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   categoryFilter,
   onCategoryFilterChange,
   unreadCount,
-  draftCount,
+  replyDeskCount,
+  draftsFolderCount,
+  sentCount,
+  trashCount,
   urgentCount,
   totalActiveCount,
   spamCount,
@@ -66,261 +85,391 @@ export const Sidebar: React.FC<SidebarProps> = ({
   yuhCount,
   icloudCount,
   infoCount,
-  mode,
-  onToggleMode,
   minutesSaved = 9,
-  onOpenShortcuts,
   onRunAiSort,
+  onComposeNew,
   onOpenSettings,
-  isAiSorting,
-  aiSortProgress,
+  aiSortStatus,
+  onDismissAiSortStatus,
+  isLiveGmail,
   isMobileOpen = false,
   onCloseMobile,
 }) => {
-  const handleSelectTab = (tab: 'inbox' | 'digest' | 'cleanup' | 'replydesk' | 'drafts' | 'sent' | 'trash', category?: string) => {
+  const isSorting =
+    aiSortStatus.phase === 'rules' || aiSortStatus.phase === 'ai_classifying';
+
+  const handleSelectTab = (tab: SidebarTab, category?: string) => {
     onTabChange(tab);
     if (category !== undefined) {
       onCategoryFilterChange(category);
+    } else if (tab !== 'inbox') {
+      onCategoryFilterChange('all');
     }
     onCloseMobile?.();
   };
 
+  const navItemClass = (isActive: boolean) =>
+    `flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors whitespace-nowrap ${
+      isActive
+        ? 'bg-blue-600/10 text-blue-700 font-semibold'
+        : 'text-neutral-700 font-medium hover:bg-neutral-200/60 hover:text-neutral-900'
+    }`;
+
   const sidebarContent = (
     <div className="flex flex-col h-full justify-between select-none">
       {/* Top Section */}
-      <div className="space-y-6 overflow-y-auto pr-1">
-        {/* Top Header & Buttons */}
-        <div className="space-y-2">
-          {/* Trier maintenant button (height 36px, coins 8px, #171717) */}
+      <div className="space-y-3.5 overflow-y-auto pr-0.5">
+        {/* Primary CTA + Secondary AI Sort */}
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              onComposeNew();
+              onCloseMobile?.();
+            }}
+            className="w-full h-9 flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
+          >
+            <PenSquare className="h-4 w-4 shrink-0" />
+            <span>Nouveau message</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
               onRunAiSort();
               onCloseMobile?.();
             }}
-            disabled={isAiSorting}
-            className="w-full h-[36px] flex items-center justify-center gap-2 rounded-[8px] bg-[#171717] hover:bg-black text-white text-xs font-semibold shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
+            disabled={isSorting}
+            className="w-full h-8.5 flex items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-800 text-[13px] font-medium transition-colors disabled:opacity-60 whitespace-nowrap"
           >
-            <Zap className={`h-3.5 w-3.5 text-stone-300 ${isAiSorting ? 'animate-spin' : ''}`} />
-            <span>{isAiSorting ? `Tri... (${aiSortProgress}%)` : 'Trier maintenant'}</span>
+            {isSorting ? (
+              <Loader2 className="h-4 w-4 text-blue-600 animate-spin shrink-0" />
+            ) : (
+              <Zap className="h-4 w-4 text-blue-600 shrink-0" />
+            )}
+            <span>{isSorting ? 'Analyse en cours...' : 'Trier par IA'}</span>
           </button>
 
-          {/* Secondary "Nouveau message" button */}
-          <button
-            type="button"
-            onClick={() => {
-              handleSelectTab('replydesk');
-            }}
-            className="w-full h-[32px] flex items-center justify-center gap-1.5 rounded-[8px] border border-[#E5E5E0] bg-white hover:bg-[#F4F4F2] text-stone-700 text-xs font-medium transition-colors"
-          >
-            <FileEdit className="h-3.5 w-3.5 text-[#737373]" />
-            <span>Nouveau message</span>
-          </button>
+          {/* Real AI Sort Status (shown only while running or after completion) */}
+          {aiSortStatus.phase !== 'idle' && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-neutral-200 bg-white px-2.5 py-2 text-xs text-neutral-600 space-y-1"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="flex items-center gap-1.5 font-medium text-neutral-800 truncate">
+                  {isSorting ? (
+                    <Loader2 className="h-3.5 w-3.5 text-blue-600 animate-spin shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isSorting
+                      ? aiSortStatus.phase === 'ai_classifying'
+                        ? 'Analyse Gemini'
+                        : 'Règles locales'
+                      : aiSortStatus.source === 'gemini'
+                      ? 'Tri Gemini'
+                      : 'Tri local'}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {aiSortStatus.total > 0 && (
+                    <span className="font-mono tabular-nums text-[11px] text-neutral-500">
+                      {aiSortStatus.processed}/{aiSortStatus.total}
+                    </span>
+                  )}
+                  {!isSorting && onDismissAiSortStatus && (
+                    <button
+                      type="button"
+                      onClick={onDismissAiSortStatus}
+                      className="rounded p-0.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                      aria-label="Fermer le résumé du tri IA"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] leading-snug text-neutral-500 line-clamp-2">
+                {aiSortStatus.message}
+              </p>
+            </div>
+          )}
         </div>
 
-        {/* Navigation & Folders (aérée, py-1.5, compteurs alignés à droite en chiffres tabulaires gris #737373 sans pilules colorées) */}
-        <div className="space-y-5">
-          {/* Espaces & Dossiers */}
+        {/* Navigation Groups */}
+        <div className="space-y-3.5">
+          {/* Boîte de réception */}
           <div>
-            <div className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
+            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
               Boîte de réception
             </div>
-            <nav className="space-y-0.5">
+            <nav aria-label="Boîte de réception" className="space-y-0.5">
               <button
-                onClick={() => handleSelectTab('inbox', 'urgent')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'urgent'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#171717] shrink-0" />
-                  <span>Prioritaires</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">
-                  {urgentCount > 0 ? urgentCount : ''}
-                </span>
-              </button>
-
-              <button
+                type="button"
                 onClick={() => handleSelectTab('inbox', 'all')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'all'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'all')}
               >
-                <div className="flex items-center gap-2">
-                  <Inbox className="h-3.5 w-3.5 text-[#737373]" />
-                  <span>Tous les messages</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">
-                  {totalActiveCount}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Inbox
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'all'
+                        ? 'text-blue-600'
+                        : 'text-neutral-500'
+                    }`}
+                  />
+                  <span className="truncate">Tous les messages</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {unreadCount > 0 && (
+                    <span className="inline-flex min-w-[20px] items-center justify-center rounded-md bg-blue-600 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                  <span className="font-mono text-xs tabular-nums text-neutral-400">
+                    {totalActiveCount}
+                  </span>
                 </span>
               </button>
 
               <button
-                onClick={() => handleSelectTab('digest')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'digest'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                type="button"
+                onClick={() => handleSelectTab('inbox', 'urgent')}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'urgent')}
               >
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-[#737373]" />
-                  <span>Briefing du matin</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">+{minutesSaved}m</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <AlertCircle
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'urgent'
+                        ? 'text-blue-600'
+                        : 'text-rose-600'
+                    }`}
+                  />
+                  <span className="truncate">Prioritaires</span>
+                </span>
+                {urgentCount > 0 && (
+                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-700 shrink-0">
+                    {urgentCount}
+                  </span>
+                )}
               </button>
 
               <button
-                onClick={() => handleSelectTab('replydesk')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'replydesk'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                type="button"
+                onClick={() => handleSelectTab('digest')}
+                className={navItemClass(activeTab === 'digest')}
               >
-                <div className="flex items-center gap-2">
-                  <Reply className="h-3.5 w-3.5 text-[#737373]" />
-                  <span>Réponses Express</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{draftCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Sparkles
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'digest' ? 'text-blue-600' : 'text-amber-600'
+                    }`}
+                  />
+                  <span className="truncate">Briefing du matin</span>
+                </span>
+                <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  +{minutesSaved}m
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectTab('replydesk')}
+                className={navItemClass(activeTab === 'replydesk')}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Reply
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'replydesk' ? 'text-blue-600' : 'text-neutral-500'
+                    }`}
+                  />
+                  <span className="truncate">Réponses Express</span>
+                </span>
+                {replyDeskCount > 0 && (
+                  <span className="font-mono text-xs font-semibold tabular-nums text-neutral-600 shrink-0">
+                    {replyDeskCount}
+                  </span>
+                )}
               </button>
             </nav>
           </div>
 
-          {/* Dossiers automatiques (titres texte nets, icônes Lucide minimalistes 16px en contour fin #737373, chiffres tabulaires) */}
+          {/* Catégories */}
           <div>
-            <div className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
+            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
               Catégories
             </div>
-            <nav className="space-y-0.5">
+            <nav aria-label="Catégories" className="space-y-0.5">
               <button
+                type="button"
                 onClick={() => handleSelectTab('inbox', 'assura')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'assura'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'assura')}
               >
-                <div className="flex items-center gap-2">
-                  <Building className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>Assura</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{assuraCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span className="truncate">Assura</span>
+                </span>
+                {assuraCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {assuraCount}
+                  </span>
+                )}
               </button>
 
               <button
+                type="button"
                 onClick={() => handleSelectTab('inbox', 'yuh')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'yuh'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'yuh')}
               >
-                <div className="flex items-center gap-2">
-                  <CreditCard className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>Yuh</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{yuhCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <CreditCard className="h-4 w-4 shrink-0 text-violet-600" />
+                  <span className="truncate">Yuh</span>
+                </span>
+                {yuhCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {yuhCount}
+                  </span>
+                )}
               </button>
 
               <button
+                type="button"
                 onClick={() => handleSelectTab('inbox', 'icloud')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'icloud'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'icloud')}
               >
-                <div className="flex items-center gap-2">
-                  <Apple className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>iCloud</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{icloudCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Cloud className="h-4 w-4 shrink-0 text-sky-600" />
+                  <span className="truncate">iCloud</span>
+                </span>
+                {icloudCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {icloudCount}
+                  </span>
+                )}
               </button>
 
               <button
+                type="button"
                 onClick={() => handleSelectTab('inbox', 'info')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'info'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'inbox' && categoryFilter === 'info')}
               >
-                <div className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>Info & Reçus</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{infoCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <FileText className="h-4 w-4 shrink-0 text-cyan-600" />
+                  <span className="truncate">Info & Reçus</span>
+                </span>
+                {infoCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {infoCount}
+                  </span>
+                )}
               </button>
 
               <button
+                type="button"
                 onClick={() => handleSelectTab('cleanup')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'cleanup'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                className={navItemClass(activeTab === 'cleanup')}
               >
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>Pubs & Spams</span>
-                </div>
-                <span className="font-mono text-[11px] text-[#737373]">{spamCount + newsletterCount || ''}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-orange-600" />
+                  <span className="truncate">Pubs & Spams</span>
+                </span>
+                {spamCount + newsletterCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {spamCount + newsletterCount}
+                  </span>
+                )}
               </button>
             </nav>
           </div>
 
-          {/* Gestion */}
+          {/* Dossiers */}
           <div>
-            <div className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
-              Archives
+            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
+              Dossiers
             </div>
-            <nav className="space-y-0.5">
+            <nav aria-label="Dossiers" className="space-y-0.5">
               <button
-                onClick={() => handleSelectTab('inbox', 'trash')}
-                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                  activeTab === 'inbox' && categoryFilter === 'trash'
-                    ? 'bg-[#171717] text-white font-semibold'
-                    : 'text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717]'
-                }`}
+                type="button"
+                onClick={() => handleSelectTab('drafts', 'all')}
+                className={navItemClass(activeTab === 'drafts')}
               >
-                <div className="flex items-center gap-2">
-                  <Trash2 className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-                  <span>Corbeille</span>
-                </div>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <FileEdit
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'drafts' ? 'text-blue-600' : 'text-neutral-500'
+                    }`}
+                  />
+                  <span className="truncate">Brouillons</span>
+                </span>
+                {draftsFolderCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {draftsFolderCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectTab('sent', 'all')}
+                className={navItemClass(activeTab === 'sent')}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Send
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'sent' ? 'text-blue-600' : 'text-neutral-500'
+                    }`}
+                  />
+                  <span className="truncate">Envoyés</span>
+                </span>
+                {sentCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {sentCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectTab('trash', 'all')}
+                className={navItemClass(activeTab === 'trash')}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Trash2
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'trash' ? 'text-blue-600' : 'text-neutral-500'
+                    }`}
+                  />
+                  <span className="truncate">Corbeille</span>
+                </span>
+                {trashCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                    {trashCount}
+                  </span>
+                )}
               </button>
             </nav>
           </div>
         </div>
       </div>
 
-      {/* Bottom Footer: Règles & Réglages + Statut Live */}
-      <div className="pt-4 border-t border-[#EBEBEB] space-y-3">
+      {/* Bottom Footer */}
+      <div className="pt-2.5 mt-2 border-t border-neutral-200 space-y-1">
         <button
           type="button"
           onClick={() => {
             onOpenSettings();
             onCloseMobile?.();
           }}
-          className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-stone-700 hover:bg-[#F4F4F2] hover:text-[#171717] transition-colors text-xs font-medium"
+          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-neutral-700 hover:bg-neutral-200/60 hover:text-neutral-900 transition-colors"
         >
-          <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-[#737373]" strokeWidth={1.5} />
-            <span>Règles & Réglages</span>
-          </div>
+          <Settings className="h-4 w-4 text-neutral-500 shrink-0" />
+          <span>Règles & Réglages</span>
         </button>
 
-        <div className="flex items-center justify-between px-2 py-1 text-[11px] text-[#737373]">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-            <span>Live Gmail</span>
-          </div>
-          <span className="font-mono text-[10px]">v2.4</span>
+        <div className="px-2.5 py-0.5 text-xs text-neutral-500 flex items-center justify-between">
+          <span>{isLiveGmail ? 'Gmail synchronisé' : 'Boîte de démonstration'}</span>
         </div>
       </div>
     </div>
@@ -328,8 +477,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sidebar (220px, #F8F8F7 background, 1px solid #EBEBEB border) */}
-      <aside className="w-[220px] shrink-0 border-r border-[#EBEBEB] bg-[#F8F8F7] flex-col justify-between py-4 px-3 text-xs hidden md:flex">
+      {/* Desktop Sidebar */}
+      <aside className="w-[244px] shrink-0 border-r border-neutral-200 bg-neutral-50 flex-col justify-between py-3 px-3 hidden md:flex">
         {sidebarContent}
       </aside>
 
@@ -342,18 +491,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-label="Menu de navigation"
         >
           <div
-            className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-neutral-950/40 backdrop-blur-[2px]"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[#F8F8F7] border-r border-[#EBEBEB] shadow-2xl flex flex-col justify-between py-4 px-3 text-xs">
-            <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-[#EBEBEB]">
-              <span className="text-sm font-bold tracking-tight text-[#171717]">
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-neutral-50 border-r border-neutral-200 shadow-2xl flex flex-col justify-between py-4 px-3">
+            <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-neutral-200">
+              <span className="text-base font-bold tracking-tight text-neutral-900">
                 Sift Mail
               </span>
               <button
                 type="button"
                 onClick={onCloseMobile}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:bg-stone-50 hover:text-stone-900"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900"
                 aria-label="Fermer le menu"
               >
                 <X className="h-4 w-4" />

@@ -429,7 +429,11 @@ export async function createGmailDraft(
   body: string,
   threadId?: string
 ): Promise<{ id: string }> {
-  const cleanSubject = subject.startsWith('Re:') ? subject : `Re: ${subject}`;
+  const cleanSubject = threadId
+    ? subject.startsWith('Re:')
+      ? subject
+      : `Re: ${subject}`
+    : subject;
   const rawEmail = [
     `To: ${to}`,
     `Subject: ${cleanSubject}`,
@@ -472,7 +476,11 @@ export async function sendGmailMessage(
   body: string,
   threadId?: string
 ): Promise<{ id: string }> {
-  const cleanSubject = subject.startsWith('Re:') ? subject : `Re: ${subject}`;
+  const cleanSubject = threadId
+    ? subject.startsWith('Re:')
+      ? subject
+      : `Re: ${subject}`
+    : subject;
   const rawEmail = [
     `To: ${to}`,
     `Subject: ${cleanSubject}`,

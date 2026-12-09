@@ -5,18 +5,8 @@
 
 import React, { useEffect } from 'react';
 import { EmailMessage } from '../types';
-import {
-  X,
-  Trash2,
-  Archive,
-  Reply,
-  ShieldCheck,
-  AlertTriangle,
-  Tag,
-  Calendar,
-  User,
-  CheckCircle,
-} from 'lucide-react';
+import { getSenderAvatarStyle, getRowBadges } from '../utils/emailVisuals';
+import { X, Trash2, Archive, Reply, AlertCircle } from 'lucide-react';
 
 interface EmailDetailModalProps {
   email: EmailMessage | null;
@@ -35,11 +25,11 @@ function buildSafeSrcDoc(html: string): string {
   const baseStyles = `<style>
     html, body {
       margin: 0;
-      padding: 14px 18px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 13px;
-      line-height: 1.55;
-      color: #292524;
+      padding: 16px 18px;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+      color: #262626;
       background: #ffffff;
       word-break: break-word;
     }
@@ -84,159 +74,148 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
 
   if (!isOpen || !email) return null;
 
+  const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
+  const badges = getRowBadges(email);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="email-detail-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[85vh] rounded-2xl border border-stone-200/90 bg-white shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[88vh] rounded-2xl border border-neutral-200 bg-white shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-start justify-between border-b border-stone-100 px-4 sm:px-6 py-3.5 sm:py-4 bg-stone-50/70">
+        <div className="flex items-start justify-between border-b border-neutral-200 px-5 py-4 bg-neutral-50">
           <div className="flex-1 pr-4 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-                {email.category.replace('_', ' ')}
-              </span>
-              {email.priority === 'urgent' && (
-                <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
-                  Urgent
-                </span>
-              )}
-            </div>
+            {badges.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                {badges.map((badge) => (
+                  <span
+                    key={badge.label}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                  >
+                    {badge.kind === 'urgent' ? (
+                      <AlertCircle className="h-3 w-3" />
+                    ) : badge.kind === 'action' ? (
+                      <Reply className="h-3 w-3" />
+                    ) : null}
+                    {badge.label}
+                  </span>
+                ))}
+              </div>
+            )}
             <h2
               id="email-detail-title"
-              className="mt-1 text-sm sm:text-base font-semibold text-stone-900 break-words"
+              className="text-base font-bold text-neutral-900 break-words leading-snug"
             >
-              {email.subject}
+              {email.subject || '(Sans objet)'}
             </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-200/70 hover:text-stone-700 transition-colors shrink-0"
-            aria-label="Close email details"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors shrink-0"
+            aria-label="Fermer le message"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Sender & Date Bar */}
-        <div className="px-4 sm:px-6 py-3 border-b border-stone-100 bg-white flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-800 font-semibold">
-              {(email.senderName || email.senderEmail)[0].toUpperCase()}
+        <div className="px-5 py-3.5 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              aria-hidden="true"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+            >
+              {avatar.initials}
             </div>
             <div className="min-w-0">
-              <div className="font-semibold text-stone-900 truncate">{email.senderName}</div>
-              <div className="text-stone-400 truncate">&lt;{email.senderEmail}&gt;</div>
+              <div className="font-semibold text-neutral-900 truncate">{email.senderName}</div>
+              <div className="text-xs text-neutral-500 truncate">&lt;{email.senderEmail}&gt;</div>
             </div>
           </div>
 
-          <div className="text-stone-400 text-right shrink-0">
+          <div className="text-neutral-500 text-right shrink-0 font-mono tabular-nums text-xs">
             <div>
-              {new Date(email.date).toLocaleDateString([], {
-                weekday: 'short',
-                month: 'short',
+              {new Date(email.date).toLocaleDateString('fr-FR', {
                 day: 'numeric',
+                month: 'short',
                 year: 'numeric',
               })}
             </div>
-            <div className="text-[11px]">
-              {new Date(email.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <div className="text-neutral-400">
+              {new Date(email.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
             </div>
           </div>
         </div>
 
-        {/* Reason / Analysis Card if flagged */}
         {email.actionReason && (
-          <div className="mx-4 sm:mx-6 mt-3 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-800 flex items-center gap-2">
-            <span className="font-semibold text-stone-900">Assistant note:</span>
+          <div className="mx-5 mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-[13px] text-neutral-700">
+            <span className="font-semibold text-neutral-900">Analyse Sift : </span>
             <span>{email.actionReason}</span>
           </div>
         )}
 
-        {/* Email Body Content */}
+        {/* Email Body Content (14px) */}
         {email.body && isHtmlEmail(email.body) ? (
           <iframe
             title={`Contenu de ${email.subject}`}
             sandbox=""
             srcDoc={buildSafeSrcDoc(email.body)}
-            className="w-full flex-1 min-h-[280px] sm:min-h-[340px] border-0 bg-white"
+            className="w-full flex-1 min-h-[280px] border-0 bg-white"
           />
         ) : (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 font-sans text-xs sm:text-[13px] text-stone-800 leading-relaxed whitespace-pre-wrap break-words">
+          <div className="flex-1 overflow-y-auto px-5 py-4 font-sans text-sm text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">
             {email.body || email.snippet || '(Message vide)'}
           </div>
         )}
 
-        {/* Tags */}
-        {email.tags && email.tags.length > 0 && (
-          <div className="px-4 sm:px-6 py-2.5 border-t border-stone-100 bg-stone-50/50 flex items-center gap-2 text-xs">
-            <Tag className="h-3 w-3 text-stone-400 shrink-0" />
-            <div className="flex flex-wrap gap-1">
-              {email.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md bg-white border border-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-600"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Modal Action Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 px-4 sm:px-6 py-3 sm:py-4 bg-stone-50/80">
-          <div className="flex items-center gap-2">
+        {/* Modal Action Footer: Ghost icons + single cobalt primary CTA */}
+        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 px-5 py-3.5 bg-neutral-50">
+          <div className="flex items-center gap-1">
             <button
-              onClick={() => {
-                onTrash(email.id);
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Supprimer</span>
-              <kbd className="hidden sm:inline font-mono text-[9px] text-stone-400">d</kbd>
-            </button>
-            <button
+              type="button"
               onClick={() => {
                 onArchive(email.id);
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
+              aria-label="Archiver ce message"
+              title="Archiver"
             >
-              <Archive className="h-3.5 w-3.5" />
-              <span>Archiver</span>
-              <kbd className="hidden sm:inline font-mono text-[9px] text-stone-400">e</kbd>
+              <Archive className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onTrash(email.id);
+                onClose();
+              }}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+              aria-label="Supprimer ce message"
+              title="Supprimer"
+            >
+              <Trash2 className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
-            >
-              Fermer <kbd className="hidden sm:inline font-mono text-[9px] text-stone-400">Esc</kbd>
-            </button>
-            <button
-              onClick={() => {
-                onClose();
-                onReply(email.id);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3 sm:px-4 py-1.5 text-xs font-semibold text-stone-100 shadow-2xs hover:bg-stone-800 transition-colors"
-            >
-              <Reply className="h-3.5 w-3.5" />
-              <span>Répondre</span>
-              <kbd className="hidden sm:inline font-mono text-[9px] text-stone-400">r</kbd>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onReply(email.id);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors"
+          >
+            <Reply className="h-4 w-4" />
+            <span>Répondre</span>
+          </button>
         </div>
       </div>
     </div>

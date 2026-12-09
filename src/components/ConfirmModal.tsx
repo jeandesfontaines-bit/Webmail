@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { AlertTriangle, Trash2, Send, CheckCircle2, X } from 'lucide-react';
+import { AlertTriangle, Trash2, Send, X } from 'lucide-react';
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -23,7 +23,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   message,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel = 'Annuler',
   type = 'danger',
   affectedItems,
   onConfirm,
@@ -43,24 +43,24 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xl overflow-hidden"
+        className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3.5">
           <div
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
               type === 'danger'
-                ? 'bg-rose-100 text-rose-800'
+                ? 'bg-rose-50 text-rose-600'
                 : type === 'warning'
-                ? 'bg-amber-100 text-amber-800'
-                : 'bg-stone-900 text-stone-100'
+                ? 'bg-amber-50 text-amber-600'
+                : 'bg-blue-600 text-white'
             }`}
           >
             {type === 'danger' ? (
@@ -72,19 +72,19 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <h3 id="confirm-modal-title" className="text-base font-semibold text-stone-900">
+            <h3 id="confirm-modal-title" className="text-base font-bold text-neutral-900">
               {title}
             </h3>
-            <p className="mt-1 text-xs text-stone-600 leading-relaxed">{message}</p>
+            <p className="mt-1 text-[13px] text-neutral-600 leading-relaxed">{message}</p>
 
             {affectedItems && affectedItems.length > 0 && (
-              <div className="mt-3 max-h-36 overflow-y-auto rounded-xl border border-stone-200/80 bg-stone-50 p-3 text-xs text-stone-700">
-                <span className="font-semibold text-stone-800">
-                  Target items ({affectedItems.length}):
+              <div className="mt-3 max-h-36 overflow-y-auto rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700">
+                <span className="font-semibold text-neutral-800">
+                  Éléments concernés ({affectedItems.length}) :
                 </span>
-                <ul className="mt-1 space-y-1">
+                <ul className="mt-1.5 space-y-1">
                   {affectedItems.map((item, idx) => (
-                    <li key={idx} className="truncate text-stone-600">
+                    <li key={idx} className="truncate text-neutral-600">
                       • {item}
                     </li>
                   ))}
@@ -93,29 +93,30 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             )}
           </div>
           <button
+            type="button"
             onClick={onCancel}
-            className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition-colors"
-            aria-label="Close dialog"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-800 transition-colors"
+            aria-label="Fermer la fenêtre de confirmation"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-6 flex justify-end gap-2.5">
+        <div className="mt-6 flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors"
+            className="rounded-lg px-4 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors ${
+            className={`rounded-lg px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors ${
               type === 'danger'
-                ? 'bg-rose-700 hover:bg-rose-800'
-                : 'bg-stone-900 hover:bg-stone-800'
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-blue-600 hover:bg-blue-700'
             }`}
           >
             {confirmLabel}

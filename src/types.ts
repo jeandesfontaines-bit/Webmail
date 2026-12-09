@@ -104,3 +104,23 @@ export interface ReplyDraftState {
   isSent: boolean;
   isDraftSaved: boolean;
 }
+
+export type AiSortPhase = 'idle' | 'rules' | 'ai_classifying' | 'done' | 'error';
+
+export interface AiSortStatus {
+  phase: AiSortPhase;
+  processed: number;
+  total: number;
+  rulesAppliedCount: number;
+  aiClassifiedCount: number;
+  source: 'gemini' | 'rules_only' | 'idle';
+  message: string;
+  lastRunAt?: string;
+}
+
+export interface ComposeMessagePayload {
+  to: string;
+  subject: string;
+  body: string;
+}
+

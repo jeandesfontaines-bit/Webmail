@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { X, Command, Keyboard, ArrowUpDown, Archive, Trash2, Reply, Search, CornerDownLeft } from 'lucide-react';
+import { X, Keyboard } from 'lucide-react';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -31,95 +31,90 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     {
       title: 'Navigation',
       shortcuts: [
-        { keys: ['↓', 'or', 'j'], description: 'Move selection to next email' },
-        { keys: ['↑', 'or', 'k'], description: 'Move selection to previous email' },
-        { keys: ['Enter', 'or', 'o'], description: 'Open selected email details' },
-        { keys: ['Esc'], description: 'Close modals / clear search / deselect' },
+        { keys: ['↓', 'ou', 'j'], description: 'Sélectionner le message suivant' },
+        { keys: ['↑', 'ou', 'k'], description: 'Sélectionner le message précédent' },
+        { keys: ['Esc'], description: 'Fermer une fenêtre ou effacer la recherche' },
       ],
     },
     {
-      title: 'Primary Actions',
+      title: 'Actions rapides',
       shortcuts: [
-        { keys: ['e'], description: 'Archive selected email immediately' },
-        { keys: ['d'], description: 'Delete / Trash selected email' },
-        { keys: ['r'], description: 'Open selected email in Reply Desk' },
+        { keys: ['c'], description: 'Rédiger un nouveau message' },
+        { keys: ['e'], description: 'Archiver le message sélectionné' },
+        { keys: ['d'], description: 'Déplacer vers la corbeille' },
       ],
     },
     {
-      title: 'Workflow & Search',
+      title: 'Recherche & Aide',
       shortcuts: [
-        { keys: ['/'], description: 'Focus search bar to filter emails' },
-        { keys: ['?'], description: 'Open this keyboard shortcuts cheatsheet' },
-        { keys: ['←', '→'], description: 'Navigate drafts when inside Reply Desk' },
+        { keys: ['/'], description: 'Rechercher dans la liste des messages' },
+        { keys: ['?'], description: 'Afficher les raccourcis clavier' },
       ],
     },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-neutral-200 bg-white p-6 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-stone-100 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-900 text-stone-100">
+        <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600/10 text-blue-600">
               <Keyboard className="h-5 w-5" />
             </div>
             <div>
               <h2
                 id="shortcuts-modal-title"
-                className="text-base font-semibold tracking-tight text-stone-900"
+                className="text-base font-bold tracking-tight text-neutral-900"
               >
-                Keyboard Shortcuts
+                Raccourcis clavier
               </h2>
-              <p className="text-xs text-stone-500">
-                Speed up your email triage without touching your mouse
+              <p className="text-xs text-neutral-500">
+                Triez et répondez plus rapidement au clavier
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition-colors"
-            aria-label="Close shortcuts modal"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+            aria-label="Fermer les raccourcis clavier"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Shortcuts list grouped */}
         <div className="mt-5 space-y-5 max-h-[60vh] overflow-y-auto pr-1">
           {shortcutGroups.map((group) => (
             <div key={group.title}>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2.5">
+              <h3 className="text-xs font-semibold text-neutral-500 mb-2">
                 {group.title}
               </h3>
-              <div className="rounded-xl border border-stone-200/70 bg-stone-50/50 divide-y divide-stone-200/60 overflow-hidden text-xs">
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 divide-y divide-neutral-200 overflow-hidden text-[13px]">
                 {group.shortcuts.map((sc, idx) => (
                   <div
                     key={idx}
-                    className="flex items-center justify-between px-3.5 py-2.5 hover:bg-white/80 transition-colors"
+                    className="flex items-center justify-between px-4 py-2.5 bg-white"
                   >
-                    <span className="text-stone-700 font-medium">
-                      {sc.description}
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-neutral-700 font-medium">{sc.description}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {sc.keys.map((k, kIdx) =>
-                        k === 'or' ? (
-                          <span key={kIdx} className="text-[11px] text-stone-400 px-1">
-                            or
+                        k === 'ou' ? (
+                          <span key={kIdx} className="text-xs text-neutral-400 px-0.5">
+                            ou
                           </span>
                         ) : (
                           <kbd
                             key={kIdx}
-                            className="inline-flex min-w-[24px] items-center justify-center rounded-md border border-stone-300/80 bg-white px-2 py-0.5 text-xs font-mono font-medium text-stone-800 shadow-2xs"
+                            className="inline-flex min-w-[26px] items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-xs font-mono font-semibold text-neutral-800"
                           >
                             {k}
                           </kbd>
@@ -133,17 +128,14 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
           ))}
         </div>
 
-        {/* Footer tip */}
-        <div className="mt-5 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-            Shortcuts are disabled while actively typing inside inputs
-          </span>
+        <div className="mt-5 pt-4 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
+          <span>Les raccourcis se désactivent automatiquement dans les champs de saisie.</span>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-100 hover:bg-stone-800 transition-colors"
+            className="rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-[13px] font-semibold text-white transition-colors shrink-0 ml-3"
           >
-            Got it
+            Compris
           </button>
         </div>
       </div>

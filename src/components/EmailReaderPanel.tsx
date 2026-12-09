@@ -8,17 +8,23 @@ import { EmailMessage } from '../types';
 import { generateAiDraftResponse } from '../services/aiDraft';
 import { generateDraftResponse } from '../services/assistant';
 import {
+  getSenderAvatarStyle,
+  getRowBadges,
+  getCategoryBadgeMeta,
+} from '../utils/emailVisuals';
+import {
   Archive,
   Trash2,
   Send,
   Sparkles,
-  RefreshCw,
   Copy,
   Check,
-  ShieldAlert,
   Inbox,
-  Paperclip,
-  ExternalLink,
+  MailOpen,
+  RotateCcw,
+  AlertCircle,
+  Reply,
+  FileText,
 } from 'lucide-react';
 
 function isHtmlEmail(body: string): boolean {
@@ -29,17 +35,17 @@ function buildSafeSrcDoc(html: string): string {
   const baseStyles = `<style>
     html, body {
       margin: 0;
-      padding: 16px 20px;
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      font-size: 13px;
-      line-height: 1.6;
-      color: #171717;
+      padding: 18px 22px;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+      color: #262626;
       background: #ffffff;
       word-break: break-word;
     }
     img { max-width: 100%; height: auto; }
     table { max-width: 100% !important; }
-    a { color: #171717; text-decoration: underline; }
+    a { color: #2563eb; text-decoration: underline; }
   </style>`;
   if (/<head[^>]*>/i.test(html)) {
     return html.replace(/<head[^>]*>/i, (match) => `${match}${baseStyles}`);
@@ -51,6 +57,8 @@ interface EmailReaderPanelProps {
   email: EmailMessage | null;
   onArchive: (id: string) => void;
   onTrash: (id: string) => void;
+  onRestore?: (id: string) => void;
+  onToggleUnread?: (id: string) => void;
   onSendReply: (emailId: string, replyText: string) => void;
   onSaveDraft: (emailId: string, replyText: string) => void;
   showToast: (msg: string) => void;
@@ -60,6 +68,8 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   email,
   onArchive,
   onTrash,
+  onRestore,
+  onToggleUnread,
   onSendReply,
   onSaveDraft,
   showToast,
@@ -69,9 +79,13 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
+  const canReply = Boolean(
+    email && email.status !== 'trashed' && email.status !== 'sent' && email.status !== 'draft'
+  );
+
   // Generate or reset draft when email changes
   useEffect(() => {
-    if (!email) {
+    if (!email || !canReply) {
       setDraftText('');
       return;
     }
@@ -80,10 +94,17 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
     const fetchDraft = async () => {
       setIsAiGenerating(true);
       try {
-        const res = await generateAiDraftResponse(email, tone === 'custom' ? 'concise' : tone);
+        const res = await generateAiDraftResponse(
+          email,
+          tone === 'custom' ? 'concise' : tone
+        );
         if (isMounted) setDraftText(res.draft);
       } catch {
-        if (isMounted) setDraftText(generateDraftResponse(email, tone === 'custom' ? 'concise' : tone));
+        if (isMounted) {
+          setDraftText(
+            generateDraftResponse(email, tone === 'custom' ? 'concise' : tone)
+          );
+        }
       } finally {
         if (isMounted) setIsAiGenerating(false);
       }
@@ -93,7 +114,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [email?.id, tone]);
+  }, [email?.id, tone, canReply]);
 
   const handleToneChange = (newTone: 'concise' | 'professional' | 'friendly') => {
     setTone(newTone);
@@ -109,215 +130,298 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
 
   if (!email) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-white text-center text-stone-400 select-none">
-        <div className="h-10 w-10 rounded-xl bg-stone-100 flex items-center justify-center text-stone-500 mb-3">
-          <Inbox className="h-5 w-5" />
+      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-white text-center select-none">
+        <div className="h-12 w-12 rounded-2xl bg-neutral-100 flex items-center justify-center text-neutral-500 mb-3">
+          <Inbox className="h-6 w-6" />
         </div>
-        <p className="text-xs font-medium text-stone-600">Sélectionnez un message pour l'afficher</p>
-        <p className="text-[11px] text-stone-400 mt-1 max-w-xs">
-          Utilisez les flèches du clavier ou cliquez sur un e-mail dans la liste pour lire le message et rédiger une réponse avec Gemini.
+        <p className="text-sm font-semibold text-neutral-800">
+          Sélectionnez un message pour le lire
+        </p>
+        <p className="text-[13px] text-neutral-500 mt-1 max-w-sm leading-relaxed">
+          Utilisez les flèches du clavier (↑/↓) ou cliquez sur un e-mail dans la liste pour afficher son contenu et préparer une réponse.
         </p>
       </div>
     );
   }
 
+  const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
+  const badges = getRowBadges(email);
+  const fallbackCategory = getCategoryBadgeMeta(email.category);
+
   return (
-    <div className="flex-1 flex flex-col h-full bg-white overflow-y-auto">
-      {/* Top Header Actions */}
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#EBEBEB] bg-white/95 px-6 py-3.5 backdrop-blur-md">
-        <div className="flex items-center gap-2 min-w-0 pr-4">
-          <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider shrink-0">
-            {email.category ? email.category.replace('_', ' ') : 'Message'}
-          </span>
-          {email.priority === 'urgent' && (
-            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-800 shrink-0">
-              Urgent
+    <article
+      aria-label={`Lecture : ${email.subject || '(Sans objet)'}`}
+      className="flex-1 flex flex-col h-full bg-white overflow-y-auto"
+    >
+      {/* Top Toolbar: Category Badges + Ghost Icon-Only Actions */}
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-6 lg:px-8 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {badges.length > 0 ? (
+            badges.map((badge) => (
+              <span
+                key={badge.label}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+              >
+                {badge.kind === 'urgent' ? (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                ) : badge.kind === 'action' ? (
+                  <Reply className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
+                  />
+                )}
+                <span>{badge.label}</span>
+              </span>
+            ))
+          ) : (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${fallbackCategory.bgClass} ${fallbackCategory.textClass} ${fallbackCategory.borderClass}`}
+            >
+              {fallbackCategory.label}
+            </span>
+          )}
+
+          {email.status === 'trashed' && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-600">
+              Dans la corbeille
             </span>
           )}
         </div>
 
-        {/* Sober action buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onArchive(email.id)}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors shadow-2xs"
-            title="Archiver (e)"
-          >
-            <Archive className="h-3.5 w-3.5 text-stone-500" />
-            <span className="hidden sm:inline">Archiver</span>
-          </button>
+        {/* Ghost icon-only action buttons (no competing bordered boxes) */}
+        <div className="flex items-center gap-1 shrink-0">
+          {email.status === 'trashed' && onRestore ? (
+            <button
+              type="button"
+              onClick={() => onRestore(email.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition-colors"
+              title="Restaurer dans la boîte de réception"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>Restaurer</span>
+            </button>
+          ) : (
+            <>
+              {onToggleUnread && (
+                <button
+                  type="button"
+                  onClick={() => onToggleUnread(email.id)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                  title="Marquer comme non lu"
+                  aria-label="Marquer comme non lu"
+                >
+                  <MailOpen className="h-4 w-4" />
+                </button>
+              )}
 
-          <button
-            type="button"
-            onClick={() => onTrash(email.id)}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 transition-colors shadow-2xs"
-            title="Supprimer (d)"
-          >
-            <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-            <span className="hidden sm:inline">Supprimer</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => onArchive(email.id)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                title="Archiver (e)"
+                aria-label="Archiver ce message"
+              >
+                <Archive className="h-4 w-4" />
+              </button>
 
-
+              <button
+                type="button"
+                onClick={() => onTrash(email.id)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                title="Supprimer (d)"
+                aria-label="Supprimer ce message"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Reader Content Container (centered max-w-[680px]) */}
-      <div className="max-w-[680px] w-full mx-auto px-6 py-6 flex-1 flex flex-col">
+      {/* Balanced Reader Content Container */}
+      <div className="max-w-[780px] w-full mx-auto px-6 lg:px-10 py-6 flex-1 flex flex-col">
         {/* Subject */}
-        <h1 className="text-lg sm:text-[18px] font-semibold text-[#171717] tracking-tight leading-snug">
+        <h2 className="text-xl font-bold text-neutral-900 tracking-tight leading-snug">
           {email.subject || '(Sans objet)'}
-        </h1>
+        </h2>
 
         {/* Sender & Recipient Bar */}
-        <div className="mt-4 flex items-start justify-between border-b border-[#EBEBEB] pb-4 text-xs">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="h-8 w-8 rounded-full bg-stone-100 flex items-center justify-center font-semibold text-stone-800 shrink-0 text-xs">
-              {(email.senderName || email.senderEmail || '?')[0].toUpperCase()}
+        <div className="mt-4 flex items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              aria-hidden="true"
+              className={`h-10 w-10 rounded-full flex items-center justify-center font-semibold text-[13px] shrink-0 ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+            >
+              {avatar.initials}
             </div>
             <div className="min-w-0">
-              <div className="font-semibold text-[#171717] truncate">{email.senderName}</div>
-              <div className="text-stone-500 truncate">&lt;{email.senderEmail}&gt;</div>
-              <div className="text-[11px] text-stone-400 mt-0.5">À : {email.recipientEmail || 'moi'}</div>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-sm font-semibold text-neutral-900 truncate">
+                  {email.senderName || email.senderEmail}
+                </span>
+                <span className="text-[13px] text-neutral-500 truncate">
+                  &lt;{email.senderEmail}&gt;
+                </span>
+              </div>
+              <div className="text-xs text-neutral-500 mt-0.5 truncate">
+                À : {email.recipientEmail || 'moi'}
+              </div>
             </div>
           </div>
 
-          <div className="text-stone-400 text-right shrink-0">
-            <div>
-              {new Date(email.date).toLocaleDateString(['fr-FR', 'en-US'], {
-                month: 'short',
+          <div className="text-neutral-500 text-right shrink-0 font-mono tabular-nums">
+            <div className="text-xs font-medium text-neutral-700">
+              {new Date(email.date).toLocaleDateString('fr-FR', {
                 day: 'numeric',
+                month: 'short',
                 year: 'numeric',
               })}
             </div>
-            <div className="text-[11px]">
-              {new Date(email.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <div className="text-xs text-neutral-400">
+              {new Date(email.date).toLocaleTimeString('fr-FR', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
             </div>
           </div>
         </div>
 
-        {/* Action Reason Note if flagged */}
+        {/* Assistant Action Note */}
         {email.actionReason && (
-          <div className="mt-4 rounded-xl border border-stone-200 bg-[#F8F8F7] p-3 text-xs text-stone-800 flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-stone-600 shrink-0" />
+          <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-[13px] text-neutral-700 flex items-start gap-2.5">
+            <Sparkles className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-stone-900">Note assistant :</span> {email.actionReason}
+              <span className="font-semibold text-neutral-900">Analyse Sift : </span>
+              <span>{email.actionReason}</span>
             </div>
           </div>
         )}
 
-        {/* Message Body */}
-        <div className="mt-6 flex-1 min-h-[220px]">
+        {/* Message Body (14px comfortable reading size) */}
+        <div className="mt-6 flex-1 min-h-[200px]">
           {email.body && isHtmlEmail(email.body) ? (
             <iframe
               title={`Contenu de ${email.subject}`}
               sandbox=""
               srcDoc={buildSafeSrcDoc(email.body)}
-              className="w-full min-h-[320px] rounded-xl border border-[#EBEBEB] bg-white"
+              className="w-full min-h-[340px] rounded-xl border border-neutral-200 bg-white"
             />
           ) : (
-            <div className="whitespace-pre-wrap font-sans text-xs sm:text-[13px] text-stone-800 leading-relaxed">
+            <div className="whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-[1.65]">
               {email.body || email.snippet || '(Message vide)'}
             </div>
           )}
         </div>
 
-        {/* Integrated Response & AI Draft Zone at Bottom */}
-        <div className="mt-8 pt-6 border-t border-[#EBEBEB]">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-stone-800" />
-              <span className="text-xs font-semibold text-[#171717]">
-                Réponse suggérée par l'assistant
-              </span>
+        {/* Integrated AI Reply Composer (only for inbox messages) */}
+        {canReply && (
+          <div className="mt-8 pt-6 border-t border-neutral-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-blue-600" />
+                <span className="text-[13px] font-semibold text-neutral-900">
+                  Réponse suggérée
+                </span>
+              </div>
+
+              {/* Clean segmented tone selector */}
+              <div
+                role="group"
+                aria-label="Ton de la réponse"
+                className="flex items-center rounded-lg bg-neutral-100 p-1 text-xs"
+              >
+                {(
+                  [
+                    { id: 'concise', label: 'Concis' },
+                    { id: 'friendly', label: 'Chaleureux' },
+                    { id: 'professional', label: 'Formel' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleToneChange(item.id)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                      tone === item.id
+                        ? 'bg-white text-neutral-900 font-semibold shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Tone selector */}
-            <div className="flex items-center rounded-lg border border-stone-200 bg-[#F8F8F7] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => handleToneChange('concise')}
-                className={`rounded-md px-2 py-0.5 font-medium transition-all ${
-                  tone === 'concise' ? 'bg-white text-[#171717] font-semibold shadow-2xs' : 'text-stone-500 hover:text-stone-900'
-                }`}
-              >
-                Concis
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToneChange('friendly')}
-                className={`rounded-md px-2 py-0.5 font-medium transition-all ${
-                  tone === 'friendly' ? 'bg-white text-[#171717] font-semibold shadow-2xs' : 'text-stone-500 hover:text-stone-900'
-                }`}
-              >
-                Chaleureux
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToneChange('professional')}
-                className={`rounded-md px-2 py-0.5 font-medium transition-all ${
-                  tone === 'professional' ? 'bg-white text-[#171717] font-semibold shadow-2xs' : 'text-stone-500 hover:text-stone-900'
-                }`}
-              >
-                Formel
-              </button>
-            </div>
-          </div>
-
-          <div className="relative">
-            <textarea
-              value={draftText}
-              onChange={(e) => {
-                setDraftText(e.target.value);
-                setTone('custom');
-              }}
-              rows={5}
-              disabled={isAiGenerating}
-              className={`w-full rounded-xl border border-stone-200 bg-[#F8F8F7]/60 p-3.5 font-sans text-xs text-[#171717] leading-relaxed focus:border-stone-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-stone-200 transition-all ${
-                isAiGenerating ? 'opacity-60 cursor-wait' : ''
-              }`}
-              placeholder={isAiGenerating ? "Gemini rédige la réponse..." : "Rédiger ou ajuster la réponse..."}
-              aria-label="Zone de rédaction de la réponse"
-            />
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="absolute top-2.5 right-2.5 rounded-lg p-1.5 text-stone-400 hover:bg-stone-200 hover:text-stone-800 transition-colors"
-              title="Copier le texte"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            </button>
-          </div>
-
-          <div className="mt-3 flex items-center justify-between">
-            <span className="text-[11px] text-stone-400">
-              {isAiGenerating ? 'Génération en cours...' : 'Prêt à être envoyé via Gmail.'}
-            </span>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSaveDraft(email.id, draftText)}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors shadow-2xs"
-              >
-                Enregistrer brouillon
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (!draftText.trim()) return;
-                  onSendReply(email.id, draftText);
+            <div className="relative">
+              <textarea
+                value={draftText}
+                onChange={(e) => {
+                  setDraftText(e.target.value);
+                  setTone('custom');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#171717] hover:bg-black px-4 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors cursor-pointer"
+                rows={5}
+                disabled={isAiGenerating}
+                className={`w-full rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 pr-11 font-sans text-sm text-neutral-900 leading-relaxed focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-600/15 transition-all ${
+                  isAiGenerating ? 'opacity-60 cursor-wait' : ''
+                }`}
+                placeholder={
+                  isAiGenerating
+                    ? 'Rédaction de la suggestion...'
+                    : 'Rédiger ou ajuster votre réponse...'
+                }
+                aria-label="Zone de rédaction de la réponse"
+              />
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="absolute top-3 right-3 rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 transition-colors"
+                title="Copier le brouillon"
+                aria-label="Copier le brouillon"
               >
-                <Send className="h-3.5 w-3.5" />
-                <span>Envoyer</span>
+                {copied ? (
+                  <Check className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
               </button>
             </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-neutral-500">
+                {isAiGenerating
+                  ? 'Génération en cours...'
+                  : 'Prêt à envoyer ou enregistrer en brouillon.'}
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSaveDraft(email.id, draftText)}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap"
+                >
+                  <FileText className="h-4 w-4 text-neutral-500" />
+                  <span>Enregistrer brouillon</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!draftText.trim()) return;
+                    onSendReply(email.id, draftText);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2 text-[13px] font-semibold text-white shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Envoyer</span>
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
-    </div>
+    </article>
   );
 };

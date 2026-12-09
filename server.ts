@@ -5,7 +5,7 @@
 
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -34,7 +34,7 @@ const HOST = getHost();
 
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Initialize Gemini API client with required User-Agent
 const ai = new GoogleGenAI({
@@ -46,7 +46,23 @@ const ai = new GoogleGenAI({
   },
 });
 
-// AI Draft Generation Endpoint powered by Gemini 3.8 Flash
+const ALLOWED_CATEGORIES = new Set([
+  'urgent_action',
+  'needs_reply',
+  'newsletter',
+  'notification',
+  'spam',
+  'general',
+  'assura',
+  'yuh',
+  'icloud',
+  'info',
+]);
+
+const ALLOWED_PRIORITIES = new Set(['urgent', 'action_needed', 'fyi', 'low']);
+const ALLOWED_ACTIONS = new Set(['reply', 'delete', 'archive', 'review', 'none']);
+
+// AI Draft Generation Endpoint powered by Gemini 4 Hydrogen
 app.post('/api/ai/draft-reply', async (req, res) => {
   try {
     const { email, tone = 'concise', userSignOff = 'Jean' } = req.body;
@@ -89,32 +105,113 @@ Instructions:
 4. Sign off naturally as "${userSignOff}".
 5. Output ONLY the raw email response text (including greeting and sign-off). Do not include subject lines, explanations, or quotes.`;
 
-    let responseText = '';
-    const modelsToTry = ['gemini-3.8-flash', 'gemini-flash-latest'];
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
 
-    for (const model of modelsToTry) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: prompt,
-        });
-        if (response.text && response.text.trim()) {
-          responseText = response.text.trim();
-          break;
-        }
-      } catch (genErr: any) {
-        console.warn(`Model ${model} attempt error:`, genErr?.message || genErr);
-      }
-    }
-
+    const responseText = (response.text || '').trim();
     if (!responseText) {
-      return res.json({ draft: null, isAi: false, reason: 'AI_FALLBACK_APPLIED' });
+      return res.json({ draft: null, isAi: false, reason: 'EMPTY_MODEL_RESPONSE' });
     }
 
     res.json({ draft: responseText, isAi: true });
   } catch (err: any) {
     console.warn('Gemini draft service notice:', err?.message || err);
     res.json({ draft: null, isAi: false, error: err?.message || 'Failed' });
+  }
+});
+
+// Real AI Email Triage & Categorization Endpoint
+app.post('/api/ai/sort-emails', async (req, res) => {
+  try {
+    const { emails = [] } = req.body;
+    if (!Array.isArray(emails) || emails.length === 0) {
+      return res.status(400).json({ error: 'emails array is required', isAi: false, results: [] });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(200).json({
+        results: [],
+        isAi: false,
+        reason: 'GEMINI_API_KEY_NOT_CONFIGURED',
+      });
+    }
+
+    const compactPayload = emails.slice(0, 20).map((e: any) => ({
+      id: String(e.id || ''),
+      senderName: String(e.senderName || '').slice(0, 80),
+      senderEmail: String(e.senderEmail || '').slice(0, 100),
+      subject: String(e.subject || '').slice(0, 160),
+      snippet: String(e.snippet || '').slice(0, 220),
+    }));
+
+    const prompt = `Classify each email in this personal inbox into the best category, priority, suggestedAction, and a short 1-sentence French actionReason.
+
+Allowed categories:
+- "urgent_action": genuine urgent human deadline, contract, or critical request
+- "needs_reply": genuine human email asking a question or waiting for a reply
+- "assura": Assura Swiss health insurance correspondence
+- "yuh": Yuh bank notifications or statements
+- "icloud": forwarded personal iCloud emails
+- "info": receipts, shipping confirmations, order updates
+- "newsletter": marketing promotions, sales, commercial newsletters (NEVER urgent)
+- "spam": phishing, scams, crypto giveaways, suspicious unsolicited emails
+- "general": ordinary correspondence requiring no immediate action
+
+Allowed priorities: "urgent", "action_needed", "fyi", "low".
+Allowed suggestedAction: "reply", "delete", "archive", "review", "none".
+
+Emails JSON:
+${JSON.stringify(compactPayload)}`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              category: { type: Type.STRING },
+              priority: { type: Type.STRING },
+              suggestedAction: { type: Type.STRING },
+              actionReason: { type: Type.STRING },
+            },
+            required: ['id', 'category', 'priority', 'suggestedAction', 'actionReason'],
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '[]').trim());
+    const validResults = Array.isArray(parsed)
+      ? parsed
+          .filter((item: any) => item && typeof item.id === 'string')
+          .map((item: any) => ({
+            id: item.id,
+            category: ALLOWED_CATEGORIES.has(item.category) ? item.category : 'general',
+            priority: ALLOWED_PRIORITIES.has(item.priority) ? item.priority : 'fyi',
+            suggestedAction: ALLOWED_ACTIONS.has(item.suggestedAction) ? item.suggestedAction : 'review',
+            actionReason: typeof item.actionReason === 'string' ? item.actionReason.slice(0, 180) : '',
+          }))
+      : [];
+
+    res.json({ results: validResults, isAi: true });
+  } catch (err: any) {
+    console.warn('Gemini sort service error:', err?.message || err);
+    res.status(502).json({
+      results: [],
+      isAi: false,
+      error: err?.message || 'AI sort unavailable',
+    });
   }
 });
 

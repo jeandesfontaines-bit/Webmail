@@ -9,39 +9,25 @@ import { SearchBar } from './SearchBar';
 import { SortDropdown } from './SortDropdown';
 import { SortOption } from '../services/emailSearchSort';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { SidebarTab } from './Sidebar';
+import {
+  getSenderAvatarStyle,
+  getRowBadges,
+  getCleanPreviewText,
+} from '../utils/emailVisuals';
 import {
   Inbox,
   Search,
-  ExternalLink,
   CheckCircle2,
-  Sparkles,
+  AlertCircle,
+  Reply,
+  Trash2,
 } from 'lucide-react';
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-}
-
-function getPreviewText(email: EmailMessage): string {
-  const raw = email.snippet || email.body || '';
-  if (!raw) return '';
-  const withoutTags = raw
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
-  return decodeHtmlEntities(withoutTags).replace(/\s+/g, ' ').trim();
-}
 
 interface InboxListViewProps {
   emails: EmailMessage[];
   allActiveCount: number;
+  activeTab: SidebarTab;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   onClearSearch: () => void;
@@ -63,18 +49,44 @@ export interface InboxListViewRef {
   focusSearch: () => void;
 }
 
+function getFolderTitle(activeTab: SidebarTab, categoryFilter: string): string {
+  if (activeTab === 'trash') return 'Corbeille';
+  if (activeTab === 'drafts') return 'Brouillons';
+  if (activeTab === 'sent') return 'Envoyés';
+  switch (categoryFilter) {
+    case 'urgent':
+      return 'Prioritaires';
+    case 'assura':
+      return 'Assura';
+    case 'yuh':
+      return 'Yuh';
+    case 'icloud':
+      return 'iCloud';
+    case 'info':
+      return 'Info & Reçus';
+    case 'newsletter':
+      return 'Newsletters';
+    case 'spam':
+      return 'Spams';
+    case 'unread':
+      return 'Non lus';
+    default:
+      return 'Tous les messages';
+  }
+}
+
 export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
   (
     {
       emails,
       allActiveCount,
+      activeTab,
       searchQuery,
       onSearchChange,
       onClearSearch,
       currentSort,
       onSortChange,
       categoryFilter,
-      onCategoryFilterChange,
       selectedIndex,
       onSelectIndex,
       onSelectEmail,
@@ -95,54 +107,95 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       },
     }));
 
+    const folderTitle = getFolderTitle(activeTab, categoryFilter);
+
     return (
-      <div className="w-full md:w-[380px] shrink-0 flex flex-col h-full bg-white border-r border-[#EBEBEB] overflow-hidden">
-        {/* Top Control Bar: Search and Sort */}
-        <div className="flex items-center justify-between gap-2 p-3 border-b border-[#EBEBEB] bg-[#FFFFFF]">
-          <div className="flex-1 min-w-0">
-            <SearchBar
-              ref={searchInputRef}
-              value={searchQuery}
-              onChange={onSearchChange}
-              onClear={onClearSearch}
-              resultCount={emails.length}
-              totalCount={allActiveCount}
-            />
+      <section
+        aria-label={`Liste — ${folderTitle}`}
+        className="w-full md:w-[400px] lg:w-[420px] shrink-0 flex flex-col h-full bg-white border-r border-neutral-200 overflow-hidden"
+      >
+        {/* Folder Heading + Controls */}
+        <div className="px-4 pt-3.5 pb-3 border-b border-neutral-200 bg-white space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-[15px] font-semibold tracking-tight text-neutral-900 truncate">
+              {folderTitle}
+            </h1>
+            <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+              {emails.length} message{emails.length > 1 ? 's' : ''}
+            </span>
           </div>
-          <div className="shrink-0">
-            <SortDropdown currentSort={currentSort} onSortChange={onSortChange} />
+
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <SearchBar
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={onSearchChange}
+                onClear={onClearSearch}
+                resultCount={emails.length}
+                totalCount={allActiveCount}
+              />
+            </div>
+            <div className="shrink-0">
+              <SortDropdown currentSort={currentSort} onSortChange={onSortChange} />
+            </div>
           </div>
         </div>
 
-        {/* Fine 36px banner instead of massive banner when junk detected */}
-        {junkCount > 0 && onBulkCleanJunk && !searchQuery && (
-          <div className="h-[36px] px-3 bg-[#F4F4F2] border-b border-[#E5E5E0] flex items-center justify-between text-xs shrink-0">
-            <span className="text-stone-700 font-medium truncate">
-              {junkCount} publicité{junkCount > 1 ? 's' : ''} détectée{junkCount > 1 ? 's' : ''}
-            </span>
-            <button
-              type="button"
-              onClick={onBulkCleanJunk}
-              className="text-[#171717] font-semibold hover:underline shrink-0 cursor-pointer"
-            >
-              Nettoyer ({junkCount})
-            </button>
-          </div>
-        )}
+        {/* Compact junk cleanup strip (only in inbox) */}
+        {activeTab === 'inbox' &&
+          categoryFilter === 'all' &&
+          junkCount > 0 &&
+          onBulkCleanJunk &&
+          !searchQuery && (
+            <div className="h-10 px-4 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between gap-2 text-[13px] shrink-0">
+              <span className="text-neutral-600 truncate">
+                {junkCount} publicité{junkCount > 1 ? 's' : ''} ou spam détecté
+                {junkCount > 1 ? 's' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={onBulkCleanJunk}
+                className="text-blue-600 hover:text-blue-700 font-semibold hover:underline shrink-0 whitespace-nowrap"
+              >
+                Nettoyer ({junkCount})
+              </button>
+            </div>
+          )}
 
         {/* Email Rows or Empty State */}
         {emails.length === 0 ? (
-          <div className="py-16 px-4 text-center max-w-sm mx-auto my-auto">
-            {!isAuthenticated ? (
+          <div className="py-16 px-6 text-center max-w-sm mx-auto my-auto">
+            {searchQuery ? (
               <>
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-[#171717] text-white mb-3">
-                  <Inbox className="h-4 w-4" />
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500 mb-3">
+                  <Search className="h-5 w-5" />
                 </div>
-                <h4 className="text-sm font-semibold text-[#171717]">
+                <h2 className="text-sm font-semibold text-neutral-900">Aucun résultat</h2>
+                <p className="mt-1 text-[13px] text-neutral-500">
+                  Aucun message ne correspond à « {searchQuery} ».
+                </p>
+              </>
+            ) : activeTab === 'trash' ? (
+              <>
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500 mb-3">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <h2 className="text-sm font-semibold text-neutral-900">La corbeille est vide</h2>
+                <p className="mt-1 text-[13px] text-neutral-500">
+                  Les messages supprimés apparaîtront ici et pourront être restaurés.
+                </p>
+              </>
+            ) : !isAuthenticated && allActiveCount === 0 ? (
+              <>
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white mb-3">
+                  <Inbox className="h-5 w-5" />
+                </div>
+                <h2 className="text-sm font-semibold text-neutral-900">
                   Connectez votre boîte Gmail
-                </h4>
-                <p className="mt-1 text-xs text-stone-500 mb-4 leading-relaxed">
-                  Synchronisez vos e-mails en direct pour laisser l'assistant nettoyer et trier votre boîte.
+                </h2>
+                <p className="mt-1 text-[13px] text-neutral-500 mb-4 leading-relaxed">
+                  Synchronisez vos e-mails en direct pour trier, répondre et nettoyer votre boîte.
                 </p>
                 <div className="flex justify-center">
                   <GoogleSignInButton
@@ -153,89 +206,140 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                   />
                 </div>
               </>
-            ) : searchQuery ? (
-              <>
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-stone-100 text-stone-500 mb-2">
-                  <Search className="h-4 w-4" />
-                </div>
-                <h4 className="text-xs font-semibold text-[#171717]">Aucun résultat</h4>
-                <p className="mt-1 text-[11px] text-stone-500">Aucun message pour "{searchQuery}".</p>
-              </>
             ) : (
               <>
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 mb-2">
-                  <CheckCircle2 className="h-4 w-4" />
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 mb-3">
+                  <CheckCircle2 className="h-5 w-5" />
                 </div>
-                <h4 className="text-xs font-semibold text-[#171717]">Boîte vide</h4>
-                <p className="mt-1 text-[11px] text-stone-500">Aucun message dans ce dossier.</p>
+                <h2 className="text-sm font-semibold text-neutral-900">Aucun message</h2>
+                <p className="mt-1 text-[13px] text-neutral-500">
+                  Ce dossier est vide pour le moment.
+                </p>
               </>
             )}
           </div>
         ) : (
-          <div className="divide-y divide-[#EBEBEB] overflow-y-auto flex-1" role="list" aria-label="Liste des e-mails">
+          <ul
+            className="divide-y divide-neutral-200/80 overflow-y-auto flex-1"
+            aria-label="Liste des e-mails"
+          >
             {emails.map((email, index) => {
               const isSelected = index === selectedIndex;
-              const previewText = getPreviewText(email);
-              const needsAction = email.priority === 'urgent' || email.category === 'urgent_action' || email.category === 'needs_reply';
+              const previewText = getCleanPreviewText(email);
+              const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
+              const badges = getRowBadges(email);
+              const displaySender =
+                activeTab === 'sent' || activeTab === 'drafts'
+                  ? `À : ${email.recipientEmail || '(Destinataire)'}`
+                  : email.senderName || email.senderEmail;
 
               return (
-                <div
-                  key={email.id}
-                  onClick={() => {
-                    onSelectIndex(index);
-                    onSelectEmail(email);
-                  }}
-                  tabIndex={0}
-                  role="listitem"
-                  aria-selected={isSelected}
-                  className={`group relative flex flex-col justify-center px-4 py-3.5 text-xs transition-colors cursor-pointer min-h-[76px] ${
-                    isSelected
-                      ? 'bg-[#F8F8F7]'
-                      : 'bg-white hover:bg-[#FAFAFA]'
-                  }`}
-                >
-                  {/* Ligne 1: Nom de l'expéditeur en gras #171717 (avec un simple point de 6px #171717 à gauche si non lu) + date alignée à droite en #9CA3AF */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                <li key={email.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectIndex(index);
+                      onSelectEmail(email);
+                    }}
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`group relative w-full text-left flex items-start gap-3 px-4 py-3.5 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
+                      isSelected
+                        ? 'bg-blue-600/[0.08]'
+                        : 'bg-white hover:bg-neutral-100/80'
+                    }`}
+                  >
+                    {/* 3px vertical accent selection bar */}
+                    {isSelected && (
                       <span
-                        className={`h-1.5 w-1.5 rounded-full bg-[#171717] shrink-0 transition-opacity ${
-                          !email.isRead ? 'opacity-100' : 'opacity-0'
-                        }`}
+                        aria-hidden="true"
+                        className="absolute left-0 inset-y-0 w-[3px] bg-blue-600"
                       />
-                      <span className={`truncate text-xs ${!email.isRead ? 'font-semibold text-[#171717]' : 'font-medium text-stone-800'}`}>
-                        {email.senderName || email.senderEmail}
-                      </span>
-                    </div>
-                    <span className="text-[12px] text-[#9CA3AF] font-mono shrink-0">
-                      {new Date(email.date).toLocaleDateString(['fr-FR', 'en-US'], {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </span>
-                  </div>
-
-                  {/* Ligne 2: Objet de l'e-mail sur une ligne tronquée (#1F2937) */}
-                  <div className="mt-1 truncate text-[#1F2937] font-medium text-xs">
-                    {email.subject || '(Sans objet)'}
-                  </div>
-
-                  {/* Ligne 3: Extrait sur une ligne (#6B7280, 13px) + tag texte Action requise sans fond fluo si action requise */}
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <p className="truncate text-[13px] text-[#6B7280] leading-snug">
-                      {previewText}
-                    </p>
-                    {needsAction && (
-                      <span className="text-[11px] font-medium text-[#171717] shrink-0">
-                        Action requise
-                      </span>
                     )}
-                  </div>
-                </div>
+
+                    {/* Deterministic colored avatar */}
+                    <div
+                      aria-hidden="true"
+                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+                    >
+                      {avatar.initials}
+                    </div>
+
+                    {/* Email metadata & content */}
+                    <div className="flex-1 min-w-0">
+                      {/* Row 1: Unread 8px accent dot + Sender + Tabular date */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {!email.isRead && (
+                            <span
+                              className="h-2 w-2 rounded-full bg-blue-600 shrink-0"
+                              aria-label="Non lu"
+                            />
+                          )}
+                          <span
+                            className={`truncate text-[13px] ${
+                              !email.isRead
+                                ? 'font-bold text-neutral-900'
+                                : 'font-medium text-neutral-700'
+                            }`}
+                          >
+                            {displaySender}
+                          </span>
+                        </div>
+                        <span className="text-xs font-mono tabular-nums text-neutral-500 shrink-0">
+                          {new Date(email.date).toLocaleDateString('fr-FR', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </span>
+                      </div>
+
+                      {/* Row 2: Subject */}
+                      <div
+                        className={`mt-0.5 truncate text-[13px] leading-snug ${
+                          !email.isRead
+                            ? 'font-semibold text-neutral-900'
+                            : 'font-medium text-neutral-800'
+                        }`}
+                      >
+                        {email.subject || '(Sans objet)'}
+                      </div>
+
+                      {/* Row 3: Snippet */}
+                      <p className="mt-0.5 truncate text-[13px] text-neutral-500 leading-snug">
+                        {previewText || '(Message sans aperçu)'}
+                      </p>
+
+                      {/* Row 4: Colored Priority & Category Badges */}
+                      {badges.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {badges.map((badge) => (
+                            <span
+                              key={badge.label}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-none ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                            >
+                              {badge.kind === 'urgent' ? (
+                                <AlertCircle className="h-3 w-3 shrink-0" />
+                              ) : badge.kind === 'action' ? (
+                                <Reply className="h-3 w-3 shrink-0" />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
+                                />
+                              )}
+                              <span>{badge.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
     );
   }
 );

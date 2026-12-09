@@ -5,6 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { EmailMessage } from '../types';
+import { getSenderAvatarStyle } from '../utils/emailVisuals';
 import {
   Trash2,
   Archive,
@@ -15,7 +16,6 @@ import {
   ChevronDown,
   ChevronRight,
   ShieldCheck,
-  Check,
   Bell,
   Lock,
 } from 'lucide-react';
@@ -56,7 +56,7 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
   );
 
   const notificationEmails = useMemo(
-    () => activeEmails.filter((e) => e.category === 'notification'),
+    () => activeEmails.filter((e) => e.category === 'notification' || e.category === 'info'),
     [activeEmails]
   );
 
@@ -67,17 +67,16 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
           e.category !== 'spam' &&
           e.category !== 'newsletter' &&
           e.category !== 'notification' &&
+          e.category !== 'info' &&
           (!e.spamConfidence || e.spamConfidence < 0.8)
       ),
     [activeEmails]
   );
 
-  // Selected email IDs for bulk action
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     return new Set(spamEmails.map((e) => e.id));
   });
 
-  // Section collapse state
   const [expandedSections, setExpandedSections] = useState<{ [key: string]: boolean }>({
     spam: true,
     newsletter: true,
@@ -131,67 +130,78 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
 
   const renderEmailRow = (email: EmailMessage, isSpamGroup: boolean = false) => {
     const isSelected = selectedIds.has(email.id);
+    const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
 
     return (
       <div
         key={email.id}
-        className={`flex items-center gap-3 px-3.5 py-2.5 text-xs transition-colors hover:bg-stone-50 ${
-          isSelected ? 'bg-stone-100/90' : ''
+        className={`flex items-center gap-3 px-4 py-3 text-[13px] transition-colors hover:bg-neutral-50 ${
+          isSelected ? 'bg-blue-600/[0.06]' : ''
         }`}
       >
         <button
           type="button"
           onClick={() => toggleSelectItem(email.id)}
-          className="text-stone-400 hover:text-stone-700 focus:outline-hidden"
-          aria-label={isSelected ? `Deselect ${email.subject}` : `Select ${email.subject}`}
+          className="text-neutral-400 hover:text-neutral-800 focus:outline-hidden"
+          aria-label={isSelected ? `Désélectionner ${email.subject}` : `Sélectionner ${email.subject}`}
         >
           {isSelected ? (
-            <CheckSquare className="h-4 w-4 text-stone-900" />
+            <CheckSquare className="h-4 w-4 text-blue-600" />
           ) : (
-            <Square className="h-4 w-4 text-stone-300" />
+            <Square className="h-4 w-4 text-neutral-300" />
           )}
         </button>
 
         <div
-          onClick={() => onSelectEmail(email)}
-          className="flex-1 min-w-0 cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-1.5 items-center"
+          aria-hidden="true"
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
         >
-          <div className="md:col-span-3 truncate font-semibold text-stone-900">
+          {avatar.initials}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onSelectEmail(email)}
+          className="flex-1 min-w-0 text-left grid grid-cols-1 md:grid-cols-12 gap-1.5 items-center"
+        >
+          <div className="md:col-span-3 truncate font-semibold text-neutral-900">
             {email.senderName || email.senderEmail}
           </div>
-          <div className="md:col-span-6 truncate text-stone-700">
-            <span className="font-medium">{email.subject}</span>
-            <span className="text-stone-400 mx-1.5">—</span>
-            <span className="text-stone-500">{email.snippet}</span>
+          <div className="md:col-span-6 truncate text-neutral-700">
+            <span className="font-medium text-neutral-900">{email.subject}</span>
+            <span className="text-neutral-400 mx-1.5">—</span>
+            <span className="text-neutral-500">{email.snippet}</span>
           </div>
-          <div className="md:col-span-3 flex items-center justify-end gap-1.5">
+          <div className="md:col-span-3 flex items-center justify-end gap-2">
             {isSpamGroup && email.spamConfidence && (
-              <span className="inline-flex items-center rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+              <span className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-red-700">
                 {Math.round(email.spamConfidence * 100)}% spam
               </span>
             )}
-            <span className="text-[11px] text-stone-400">
-              {new Date(email.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+            <span className="font-mono text-xs tabular-nums text-neutral-500">
+              {new Date(email.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
             </span>
           </div>
-        </div>
+        </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
-            onClick={() => onSingleTrash(email.id)}
-            className="rounded-lg p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-700 transition-colors"
-            title="Delete this message"
-            aria-label={`Delete message ${email.subject}`}
+            type="button"
+            onClick={() => onSingleArchive(email.id)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+            title="Archiver ce message"
+            aria-label={`Archiver ${email.subject}`}
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Archive className="h-4 w-4" />
           </button>
           <button
-            onClick={() => onSingleArchive(email.id)}
-            className="rounded-lg p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-800 transition-colors"
-            title="Archive this message"
-            aria-label={`Archive message ${email.subject}`}
+            type="button"
+            onClick={() => onSingleTrash(email.id)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+            title="Supprimer ce message"
+            aria-label={`Supprimer ${email.subject}`}
           >
-            <Archive className="h-3.5 w-3.5" />
+            <Trash2 className="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -200,15 +210,19 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Sticky Bulk Action Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs">
-        <div className="flex items-center gap-2 text-xs text-stone-600">
-          <span className="font-bold text-stone-900">{selectedCount}</span>
-          <span>sur {activeEmails.length} message{activeEmails.length > 1 ? 's' : ''} sélectionné{selectedCount > 1 ? 's' : ''}</span>
+      {/* Bulk Action Control Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4">
+        <div className="flex items-center gap-2 text-[13px] text-neutral-600">
+          <span className="font-mono font-bold tabular-nums text-neutral-900">{selectedCount}</span>
+          <span>
+            sur <span className="font-mono tabular-nums">{activeEmails.length}</span> message
+            {activeEmails.length > 1 ? 's' : ''} sélectionné{selectedCount > 1 ? 's' : ''}
+          </span>
           {selectedCount > 0 && (
             <button
+              type="button"
               onClick={() => setSelectedIds(new Set())}
-              className="text-xs text-stone-400 hover:text-stone-800 underline ml-1"
+              className="text-xs font-medium text-blue-600 hover:underline ml-1"
             >
               Tout désélectionner
             </button>
@@ -217,69 +231,73 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
 
         <div className="flex items-center gap-2">
           <button
-            onClick={handleBulkTrash}
-            disabled={selectedCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-rose-800 disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Supprimer la sélection ({selectedCount})
-          </button>
-          <button
+            type="button"
             onClick={handleBulkArchive}
             disabled={selectedCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-700 shadow-2xs hover:bg-stone-50 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 transition-colors"
           >
-            <Archive className="h-3.5 w-3.5 text-stone-500" />
-            Archiver la sélection ({selectedCount})
+            <Archive className="h-4 w-4 text-neutral-500" />
+            Archiver ({selectedCount})
+          </button>
+          <button
+            type="button"
+            onClick={handleBulkTrash}
+            disabled={selectedCount === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-[13px] font-semibold text-white shadow-sm disabled:opacity-40 transition-colors"
+          >
+            <Trash2 className="h-4 w-4" />
+            Supprimer ({selectedCount})
           </button>
         </div>
       </div>
 
-      {/* 1. Obvious Spam Group */}
-      <div className="rounded-2xl border border-rose-200/90 bg-white overflow-hidden shadow-2xs">
-        <div className="flex items-center justify-between bg-rose-50/70 px-4 py-3 border-b border-rose-100">
+      {/* 1. Spam Group */}
+      <div className="rounded-xl border border-rose-200 bg-white overflow-hidden">
+        <div className="flex items-center justify-between bg-rose-50/70 px-4 py-3 border-b border-rose-200/70">
           <button
+            type="button"
             onClick={() => toggleSection('spam')}
-            className="flex items-center gap-2 text-left font-medium text-xs text-rose-950 focus:outline-hidden"
+            className="flex items-center gap-2 text-left text-[13px] font-semibold text-rose-950 focus:outline-hidden"
           >
             {expandedSections.spam ? (
-              <ChevronDown className="h-4 w-4 text-rose-500" />
+              <ChevronDown className="h-4 w-4 text-rose-600" />
             ) : (
-              <ChevronRight className="h-4 w-4 text-rose-500" />
+              <ChevronRight className="h-4 w-4 text-rose-600" />
             )}
             <AlertOctagon className="h-4 w-4 text-rose-600" />
-            <span className="font-bold">Spams et tentatives de phishing</span>
-            <span className="rounded-full bg-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-900">
-              {spamEmails.length}
+            <span>Spams et tentatives de phishing</span>
+            <span className="font-mono text-xs tabular-nums text-rose-700">
+              ({spamEmails.length})
             </span>
           </button>
 
           {spamEmails.length > 0 && (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-3 text-xs">
               <button
+                type="button"
                 onClick={() => selectGroup(spamEmails, true)}
-                className="text-[11px] font-medium text-rose-800 hover:underline"
+                className="font-medium text-rose-800 hover:underline"
               >
                 Tout sélectionner
               </button>
-              <span className="text-stone-300">•</span>
               <button
+                type="button"
                 onClick={() => onBulkTrash(spamEmails.map((e) => e.id))}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
               >
-                <Trash2 className="h-3 w-3" />
-                Vider tous les spams
+                <Trash2 className="h-3.5 w-3.5" />
+                Vider les spams
               </button>
             </div>
           )}
         </div>
 
         {expandedSections.spam && (
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-neutral-200/80">
             {spamEmails.length === 0 ? (
-              <div className="p-5 text-center text-xs text-stone-500 flex items-center justify-center gap-1.5">
+              <div className="p-5 text-center text-[13px] text-neutral-500 flex items-center justify-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                Aucun spam dans votre boîte. Tout est propre.
+                Aucun spam détecté.
               </div>
             ) : (
               spamEmails.map((email) => renderEmailRow(email, true))
@@ -289,38 +307,40 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
       </div>
 
       {/* 2. Newsletters & Marketing */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden shadow-2xs">
-        <div className="flex items-center justify-between bg-stone-50/80 px-4 py-3 border-b border-stone-100">
+      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+        <div className="flex items-center justify-between bg-neutral-50 px-4 py-3 border-b border-neutral-200">
           <button
+            type="button"
             onClick={() => toggleSection('newsletter')}
-            className="flex items-center gap-2 text-left font-medium text-xs text-stone-800 focus:outline-hidden"
+            className="flex items-center gap-2 text-left text-[13px] font-semibold text-neutral-900 focus:outline-hidden"
           >
             {expandedSections.newsletter ? (
-              <ChevronDown className="h-4 w-4 text-stone-400" />
+              <ChevronDown className="h-4 w-4 text-neutral-500" />
             ) : (
-              <ChevronRight className="h-4 w-4 text-stone-400" />
+              <ChevronRight className="h-4 w-4 text-neutral-500" />
             )}
-            <Mail className="h-4 w-4 text-stone-600" />
-            <span className="font-bold">Newsletters et Publicités</span>
-            <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-800">
-              {newsletterEmails.length}
+            <Mail className="h-4 w-4 text-orange-600" />
+            <span>Newsletters et Publicités</span>
+            <span className="font-mono text-xs tabular-nums text-neutral-500">
+              ({newsletterEmails.length})
             </span>
           </button>
 
           {newsletterEmails.length > 0 && (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-3 text-xs">
               <button
+                type="button"
                 onClick={() => selectGroup(newsletterEmails, true)}
-                className="text-[11px] font-medium text-stone-800 hover:underline"
+                className="font-medium text-neutral-700 hover:underline"
               >
                 Tout sélectionner
               </button>
-              <span className="text-stone-300">•</span>
               <button
+                type="button"
                 onClick={() => onBulkArchive(newsletterEmails.map((e) => e.id))}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-50 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
               >
-                <Archive className="h-3 w-3" />
+                <Archive className="h-3.5 w-3.5" />
                 Tout archiver
               </button>
             </div>
@@ -328,10 +348,10 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
         </div>
 
         {expandedSections.newsletter && (
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-neutral-200/80">
             {newsletterEmails.length === 0 ? (
-              <div className="p-5 text-center text-xs text-stone-500">
-                Aucune newsletter dans votre boîte de réception active.
+              <div className="p-5 text-center text-[13px] text-neutral-500">
+                Aucune newsletter en attente.
               </div>
             ) : (
               newsletterEmails.map((email) => renderEmailRow(email))
@@ -340,41 +360,41 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
         )}
       </div>
 
-      {/* 3. Automated System Notifications */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden shadow-2xs">
-        <div className="flex items-center justify-between bg-stone-50/80 px-4 py-3 border-b border-stone-100">
+      {/* 3. Receipts & Automated Notifications */}
+      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+        <div className="flex items-center justify-between bg-neutral-50 px-4 py-3 border-b border-neutral-200">
           <button
+            type="button"
             onClick={() => toggleSection('notifications')}
-            className="flex items-center gap-2 text-left font-medium text-xs text-stone-800 focus:outline-hidden"
+            className="flex items-center gap-2 text-left text-[13px] font-semibold text-neutral-900 focus:outline-hidden"
           >
             {expandedSections.notifications ? (
-              <ChevronDown className="h-4 w-4 text-stone-400" />
+              <ChevronDown className="h-4 w-4 text-neutral-500" />
             ) : (
-              <ChevronRight className="h-4 w-4 text-stone-400" />
+              <ChevronRight className="h-4 w-4 text-neutral-500" />
             )}
-            <Bell className="h-4 w-4 text-stone-600" />
-            <span className="font-bold">Reçus et notifications automatiques</span>
-            <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-800">
-              {notificationEmails.length}
+            <Bell className="h-4 w-4 text-cyan-600" />
+            <span>Reçus et notifications automatiques</span>
+            <span className="font-mono text-xs tabular-nums text-neutral-500">
+              ({notificationEmails.length})
             </span>
           </button>
 
           {notificationEmails.length > 0 && (
-            <div className="flex items-center gap-2 text-xs">
-              <button
-                onClick={() => selectGroup(notificationEmails, true)}
-                className="text-[11px] font-medium text-stone-800 hover:underline"
-              >
-                Tout sélectionner
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => selectGroup(notificationEmails, true)}
+              className="text-xs font-medium text-neutral-700 hover:underline"
+            >
+              Tout sélectionner
+            </button>
           )}
         </div>
 
         {expandedSections.notifications && (
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-neutral-200/80">
             {notificationEmails.length === 0 ? (
-              <div className="p-5 text-center text-xs text-stone-500">
+              <div className="p-5 text-center text-[13px] text-neutral-500">
                 Aucun reçu ou notification en attente.
               </div>
             ) : (
@@ -385,31 +405,32 @@ export const InboxCleanupView: React.FC<InboxCleanupViewProps> = ({
       </div>
 
       {/* 4. Protected Core Mailbox */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden shadow-2xs">
-        <div className="flex items-center justify-between bg-stone-50/80 px-4 py-3 border-b border-stone-100">
+      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+        <div className="flex items-center justify-between bg-neutral-50 px-4 py-3 border-b border-neutral-200">
           <button
+            type="button"
             onClick={() => toggleSection('clean')}
-            className="flex items-center gap-2 text-left font-medium text-xs text-stone-800 focus:outline-hidden"
+            className="flex items-center gap-2 text-left text-[13px] font-semibold text-neutral-900 focus:outline-hidden"
           >
             {expandedSections.clean ? (
-              <ChevronDown className="h-4 w-4 text-stone-400" />
+              <ChevronDown className="h-4 w-4 text-neutral-500" />
             ) : (
-              <ChevronRight className="h-4 w-4 text-stone-400" />
+              <ChevronRight className="h-4 w-4 text-neutral-500" />
             )}
-            <Lock className="h-4 w-4 text-stone-600" />
-            <span className="font-bold">Emails personnels et professionnels (Protégés)</span>
-            <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-800">
-              {cleanEmails.length}
+            <Lock className="h-4 w-4 text-neutral-500" />
+            <span>Messages protégés</span>
+            <span className="font-mono text-xs tabular-nums text-neutral-500">
+              ({cleanEmails.length})
             </span>
           </button>
-          <span className="text-[11px] text-stone-400">Préservés des nettoyages de masse</span>
+          <span className="text-xs text-neutral-500">Préservés des nettoyages automatiques</span>
         </div>
 
         {expandedSections.clean && (
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-neutral-200/80">
             {cleanEmails.length === 0 ? (
-              <div className="p-5 text-center text-xs text-stone-500">
-                Boîte de réception vide !
+              <div className="p-5 text-center text-[13px] text-neutral-500">
+                Aucun message dans cette section.
               </div>
             ) : (
               cleanEmails.map((email) => renderEmailRow(email))
