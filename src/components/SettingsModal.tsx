@@ -37,6 +37,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [domainInput, setDomainInput] = useState<string>('');
   const [targetCategory, setTargetCategory] = useState<EmailCategory>('assura');
+  const [ruleAction, setRuleAction] = useState<CustomRule['action']>('archive');
   const [customRules, setCustomRules] = useState<CustomRule[]>(settings.customRules);
 
   const [isPurging, setIsPurging] = useState<boolean>(false);
@@ -84,10 +85,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       id: `rule-${Date.now()}`,
       domain: domainInput.trim().toLowerCase(),
       targetCategory,
-      action: 'archive',
+      action: ruleAction,
     };
     setCustomRules([...customRules, newRule]);
     setDomainInput('');
+  };
+
+  const formatCategoryLabel = (cat: EmailCategory): string => {
+    switch (cat) {
+      case 'assura':
+        return 'Assura';
+      case 'yuh':
+        return 'Yuh';
+      case 'icloud':
+        return 'iCloud';
+      case 'info':
+        return 'Info & Reçus';
+      case 'urgent_action':
+        return 'Prioritaires';
+      case 'needs_reply':
+        return 'À répondre';
+      case 'newsletter':
+        return 'Newsletters';
+      case 'spam':
+        return 'Spams';
+      case 'notification':
+        return 'Notifications';
+      default:
+        return 'Général';
+    }
+  };
+
+  const formatActionLabel = (act: CustomRule['action']): string => {
+    switch (act) {
+      case 'delete':
+        return 'Supprimer';
+      case 'archive':
+        return 'Archiver';
+      case 'label':
+        return 'Classer seulement';
+      default:
+        return 'Aucune action';
+    }
   };
 
   const handleRemoveRule = (id: string) => {
@@ -271,7 +310,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddWhitelist}
-                className="rounded-lg bg-neutral-900 hover:bg-neutral-800 px-3.5 py-2 text-white font-medium transition-colors"
+                className="rounded-lg bg-blue-600/10 hover:bg-blue-600/15 px-3.5 py-2 text-blue-700 font-semibold transition-colors whitespace-nowrap"
               >
                 Ajouter
               </button>
@@ -302,14 +341,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="space-y-2">
             <div className="font-semibold text-neutral-900">Règles de routage par domaine</div>
             <p className="text-neutral-500">Associez un domaine à une catégorie spécifique.</p>
-            <div className="flex flex-wrap sm:flex-nowrap gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
                 placeholder="ex: mybank.ch"
                 aria-label="Domaine à associer"
-                className="flex-1 rounded-lg border border-neutral-200 px-3 py-2 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden focus:border-blue-500 focus:ring-2 focus:ring-blue-600/15"
+                className="flex-1 min-w-[160px] rounded-lg border border-neutral-200 px-3 py-2 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden focus:border-blue-500 focus:ring-2 focus:ring-blue-600/15"
               />
               <select
                 value={targetCategory}
@@ -321,11 +360,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <option value="yuh">Yuh</option>
                 <option value="icloud">iCloud</option>
                 <option value="info">Info & Reçus</option>
+                <option value="urgent_action">Prioritaires</option>
+                <option value="needs_reply">À répondre</option>
+                <option value="newsletter">Newsletters</option>
+                <option value="spam">Spams</option>
+                <option value="general">Général</option>
+              </select>
+              <select
+                value={ruleAction}
+                onChange={(e) => setRuleAction(e.target.value as CustomRule['action'])}
+                aria-label="Action automatique"
+                className="rounded-lg border border-neutral-200 px-3 py-2 text-[13px] bg-white text-neutral-800"
+              >
+                <option value="archive">Archiver</option>
+                <option value="delete">Supprimer</option>
+                <option value="label">Classer seulement</option>
               </select>
               <button
                 type="button"
                 onClick={handleAddRule}
-                className="rounded-lg bg-neutral-900 hover:bg-neutral-800 px-3.5 py-2 text-white font-medium transition-colors whitespace-nowrap"
+                className="rounded-lg bg-blue-600/10 hover:bg-blue-600/15 px-3.5 py-2 text-blue-700 font-semibold transition-colors whitespace-nowrap"
               >
                 Créer la règle
               </button>
@@ -335,16 +389,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {customRules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between rounded-lg bg-neutral-50 border border-neutral-200 px-3 py-2 text-neutral-800"
+                    className="flex items-center justify-between gap-2 rounded-lg bg-neutral-50 border border-neutral-200 px-3 py-2 text-neutral-800"
                   >
-                    <span>
-                      Domaine : <strong>{rule.domain}</strong> → Catégorie :{' '}
-                      <strong>{rule.targetCategory}</strong>
+                    <span className="truncate">
+                      <strong>{rule.domain}</strong> →{' '}
+                      <strong>{formatCategoryLabel(rule.targetCategory)}</strong>{' '}
+                      <span className="text-neutral-500">
+                        ({formatActionLabel(rule.action)})
+                      </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => handleRemoveRule(rule.id)}
-                      className="text-neutral-400 hover:text-rose-600"
+                      className="text-neutral-400 hover:text-rose-600 shrink-0"
                       aria-label={`Supprimer la règle ${rule.domain}`}
                     >
                       <Trash2 className="h-4 w-4" />

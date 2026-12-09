@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Reply,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 
 interface InboxListViewProps {
@@ -45,6 +46,9 @@ interface InboxListViewProps {
   junkCount?: number;
   density?: ListDensity;
   isReaderOpen?: boolean;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export interface InboxListViewRef {
@@ -99,6 +103,9 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       junkCount = 0,
       density = 'comfortable',
       isReaderOpen = false,
+      hasMore = false,
+      isLoadingMore = false,
+      onLoadMore,
     },
     ref
   ) => {
@@ -381,6 +388,26 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                 </li>
               );
             })}
+
+            {hasMore && onLoadMore && activeTab === 'inbox' && (
+              <li className="p-3 bg-neutral-50/70">
+                <button
+                  type="button"
+                  onClick={onLoadMore}
+                  disabled={isLoadingMore}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 px-4 py-2.5 text-[13px] font-semibold text-neutral-700 transition-colors disabled:opacity-60"
+                >
+                  {isLoadingMore && (
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  )}
+                  <span>
+                    {isLoadingMore
+                      ? 'Chargement de messages supplémentaires...'
+                      : 'Charger plus de messages'}
+                  </span>
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </section>

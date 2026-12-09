@@ -131,17 +131,24 @@ function extractAttachments(payload?: GmailMessageDetail['payload']): EmailMessa
   return attachments;
 }
 
+export interface GmailInboxPageResult {
+  messages: EmailMessage[];
+  nextPageToken?: string;
+}
+
 /**
- * Fetches recent inbox messages via Gmail REST API with optional query (q=...)
+ * Fetches a page of inbox messages via Gmail REST API with optional query (q=...) and pageToken
  */
-export async function fetchGmailInbox(
+export async function fetchGmailInboxPage(
   accessToken: string,
-  maxResults: number = 30,
-  searchQuery?: string
-): Promise<EmailMessage[]> {
+  maxResults: number = 40,
+  searchQuery?: string,
+  pageToken?: string
+): Promise<GmailInboxPageResult> {
   const queryParam = searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : '&q=in:inbox';
-  const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}${queryParam}`;
-  
+  const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+  const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}${queryParam}${pageParam}`;
+
   const res = await fetch(url, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -156,9 +163,10 @@ export async function fetchGmailInbox(
 
   const listData = await res.json();
   const messageRefs: { id: string; threadId: string }[] = listData.messages || [];
+  const nextPageToken: string | undefined = listData.nextPageToken || undefined;
 
   if (messageRefs.length === 0) {
-    return [];
+    return { messages: [], nextPageToken: undefined };
   }
 
   const emails: EmailMessage[] = [];
@@ -307,7 +315,19 @@ export async function fetchGmailInbox(
     }
   }
 
-  return emails;
+  return { messages: emails, nextPageToken };
+}
+
+/**
+ * Fetches recent inbox messages via Gmail REST API (convenience wrapper)
+ */
+export async function fetchGmailInbox(
+  accessToken: string,
+  maxResults: number = 40,
+  searchQuery?: string
+): Promise<EmailMessage[]> {
+  const page = await fetchGmailInboxPage(accessToken, maxResults, searchQuery);
+  return page.messages;
 }
 
 /**

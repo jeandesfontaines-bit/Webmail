@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EmailMessage } from '../types';
 import { getSenderAvatarStyle, getRowBadges } from '../utils/emailVisuals';
-import { isHtmlEmail, buildSafeSrcDoc } from '../utils/emailHtml';
-import { X, Trash2, Archive, Reply, AlertCircle } from 'lucide-react';
+import { isHtmlEmail, buildSafeSrcDoc, countRemoteImages } from '../utils/emailHtml';
+import { X, Trash2, Archive, Reply, AlertCircle, ImageOff } from 'lucide-react';
 
 interface EmailDetailModalProps {
   email: EmailMessage | null;
@@ -26,6 +26,12 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
   onTrash,
   onArchive,
 }) => {
+  const [showRemoteImages, setShowRemoteImages] = useState(false);
+
+  useEffect(() => {
+    setShowRemoteImages(false);
+  }, [email?.id, isOpen]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen || !email) return;
@@ -140,12 +146,39 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
 
         {/* Email Body Content (14px) */}
         {email.body && isHtmlEmail(email.body) ? (
-          <iframe
-            title={`Contenu de ${email.subject}`}
-            sandbox="allow-popups allow-popups-to-escape-sandbox"
-            srcDoc={buildSafeSrcDoc(email.body, '16px 18px')}
-            className="w-full flex-1 min-h-[280px] border-0 bg-white"
-          />
+          (() => {
+            const remoteImageCount = countRemoteImages(email.body);
+            return (
+              <div className="flex-1 flex flex-col min-h-0">
+                {remoteImageCount > 0 && !showRemoteImages && (
+                  <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs text-neutral-700">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ImageOff className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
+                      <span>
+                        Images distantes bloquées ({remoteImageCount}) pour votre confidentialité.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowRemoteImages(true)}
+                      className="rounded-md border border-neutral-200 bg-white hover:bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-blue-600 transition-colors shrink-0"
+                    >
+                      Afficher les images
+                    </button>
+                  </div>
+                )}
+                <iframe
+                  title={`Contenu de ${email.subject}`}
+                  sandbox="allow-popups allow-popups-to-escape-sandbox"
+                  srcDoc={buildSafeSrcDoc(email.body, {
+                    padding: '16px 18px',
+                    blockRemoteImages: !showRemoteImages,
+                  })}
+                  className="w-full flex-1 min-h-[280px] border-0 bg-white"
+                />
+              </div>
+            );
+          })()
         ) : (
           <div className="flex-1 overflow-y-auto px-5 py-4 font-sans text-sm text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">
             {email.body || email.snippet || '(Message vide)'}

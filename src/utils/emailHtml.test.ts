@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   isHtmlEmail,
   isSafeLinkUrl,
+  countRemoteImages,
   sanitizeEmailHtml,
   buildSafeSrcDoc,
 } from './emailHtml';
@@ -43,6 +44,22 @@ test('sanitizeEmailHtml strips scripts, inline event handlers, base tags, and da
   assert.doesNotMatch(output, /onclick/i);
   assert.doesNotMatch(output, /onerror/i);
   assert.doesNotMatch(output, /javascript:/i);
+});
+
+test('blocks remote tracking pixels and images by default, allows when blockRemoteImages is false', () => {
+  const newsletter =
+    '<div><img src="https://track.promo.example/pixel.gif" width="1" height="1" /><div style="background-image: url(https://cdn.promo.example/bg.png)">Promo</div></div>';
+
+  assert.equal(countRemoteImages(newsletter), 2);
+
+  const blocked = sanitizeEmailHtml(newsletter, { blockRemoteImages: true });
+  assert.doesNotMatch(blocked, /https:\/\/track\.promo\.example/);
+  assert.doesNotMatch(blocked, /https:\/\/cdn\.promo\.example/);
+  assert.match(blocked, /data-remote-image-blocked="true"/);
+
+  const allowed = sanitizeEmailHtml(newsletter, { blockRemoteImages: false });
+  assert.match(allowed, /https:\/\/track\.promo\.example\/pixel\.gif/);
+  assert.match(allowed, /https:\/\/cdn\.promo\.example\/bg\.png/);
 });
 
 test('buildSafeSrcDoc injects base target="_blank" and wraps fragments cleanly', () => {

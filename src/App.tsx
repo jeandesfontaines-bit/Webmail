@@ -25,7 +25,7 @@ import {
 } from './services/auth';
 import { ClassifiedAuthError } from './services/authError';
 import {
-  fetchGmailInbox,
+  fetchGmailInboxPage,
   trashGmailMessage,
   untrashGmailMessage,
   sendGmailMessage,
@@ -62,7 +62,7 @@ import { resolveGlobalShortcut } from './utils/keyboardShortcuts';
 import { SettingsModal } from './components/SettingsModal';
 import { ComposeModal } from './components/ComposeModal';
 
-import { Sparkles, AlertCircle, ExternalLink, X } from 'lucide-react';
+import { Sparkles, AlertCircle, ExternalLink, X, PenSquare } from 'lucide-react';
 
 const INITIAL_AI_SORT_STATUS: AiSortStatus = {
   phase: 'idle',
@@ -131,6 +131,8 @@ export default function App() {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
   const [isLiveGmail, setIsLiveGmail] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [gmailNextPageToken, setGmailNextPageToken] = useState<string | undefined>(undefined);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [authNotice, setAuthNotice] = useState<ClassifiedAuthError | null>(null);
 
   // Assistant Action Log & Undo history
@@ -171,7 +173,7 @@ export default function App() {
     }, 4000);
   }, []);
 
-  // Load Gmail messages
+  // Load Gmail messages (first page)
   const loadGmailMessages = useCallback(
     async (token?: string, query?: string) => {
       const accessToken = token || getCachedAccessToken();
@@ -179,11 +181,12 @@ export default function App() {
 
       setIsRefreshing(true);
       try {
-        const liveEmails = await fetchGmailInbox(accessToken, 40, query);
-        setEmails(liveEmails);
+        const page = await fetchGmailInboxPage(accessToken, 40, query);
+        setEmails(page.messages);
+        setGmailNextPageToken(page.nextPageToken);
         setSelectedIndex(-1);
-        if (liveEmails.length > 0) {
-          showToast(`Synchronisé : ${liveEmails.length} messages`);
+        if (page.messages.length > 0) {
+          showToast(`Synchronisé : ${page.messages.length} messages`);
         }
       } catch (err: any) {
         console.error('Failed to load Gmail messages:', err);
@@ -194,6 +197,31 @@ export default function App() {
     },
     [showToast]
   );
+
+  // Load next page of Gmail messages beyond the initial 40
+  const handleLoadMoreGmail = useCallback(async () => {
+    const accessToken = getCachedAccessToken();
+    if (!accessToken || !gmailNextPageToken || isLoadingMore) return;
+
+    setIsLoadingMore(true);
+    try {
+      const page = await fetchGmailInboxPage(accessToken, 40, searchQuery || undefined, gmailNextPageToken);
+      setEmails((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const additions = page.messages.filter((m) => !seen.has(m.id));
+        return [...prev, ...additions];
+      });
+      setGmailNextPageToken(page.nextPageToken);
+      if (page.messages.length > 0) {
+        showToast(`${page.messages.length} messages supplémentaires chargés.`);
+      }
+    } catch (err: any) {
+      console.error('Failed to load more Gmail messages:', err);
+      showToast(`Impossible de charger plus de messages : ${err.message || 'Erreur'}`);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [gmailNextPageToken, isLoadingMore, searchQuery, showToast]);
 
   // Listen for Firebase Auth on startup
   useEffect(() => {
@@ -238,6 +266,7 @@ export default function App() {
     setIsLiveGmail(false);
     setEmails([]);
     setActions([]);
+    setGmailNextPageToken(undefined);
     setSelectedIndex(-1);
     setDetailEmail(null);
     showToast('Déconnecté de Gmail.');
@@ -1240,6 +1269,9 @@ export default function App() {
                 junkCount={newsletterCount + spamCount}
                 density={settings.listDensity || 'comfortable'}
                 isReaderOpen={Boolean(currentSelectedEmail)}
+                hasMore={Boolean(isLiveGmail && gmailNextPageToken)}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMoreGmail}
               />
 
               {/* Column 3: Reader & AI Draft Panel — opens only when an email is clicked */}
@@ -1381,6 +1413,19 @@ export default function App() {
         onTrash={(id) => requestTrashEmails([id])}
         onArchive={(id) => handleSingleArchive(id)}
       />
+
+      {/* Mobile Quick Compose FAB */}
+      {!isComposeOpen && !isSettingsOpen && !confirmModal.isOpen && !isMobileMenuOpen && (
+        <button
+          type="button"
+          onClick={() => setIsComposeOpen(true)}
+          aria-label="Nouveau message"
+          title="Nouveau message"
+          className="md:hidden fixed bottom-5 right-5 z-30 inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/25 transition-all"
+        >
+          <PenSquare className="h-5 w-5" />
+        </button>
+      )}
 
       {/* Toast Notification */}
       {toastMessage && (
