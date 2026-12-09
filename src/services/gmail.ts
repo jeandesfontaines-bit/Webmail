@@ -292,6 +292,7 @@ export async function fetchGmailInbox(
         spamConfidence: classification.spamConfidence,
         status: 'inbox',
         isIcloudForward,
+        listUnsubscribe: listUnsubscribeHeader || undefined,
         attachments: attachments && attachments.length > 0 ? attachments : undefined,
       };
 
@@ -417,6 +418,16 @@ export async function modifyGmailLabels(
   if (!res.ok) {
     throw new Error(`Failed to modify labels: ${await res.text()}`);
   }
+}
+
+/**
+ * Mark a Gmail message as SPAM and remove it from INBOX
+ */
+export async function markGmailMessageAsSpam(
+  accessToken: string,
+  messageId: string
+): Promise<void> {
+  await modifyGmailLabels(accessToken, messageId, ['SPAM'], ['INBOX']);
 }
 
 /**

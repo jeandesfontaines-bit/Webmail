@@ -322,11 +322,12 @@ export function generateMorningDigest(
   );
 
   // Assistant shrinks it down to:
-  const shortSessionMinutes = Math.max(
-    3,
-    Math.round(urgentEmails.length * 1 + replyEmails.length * 1)
-  );
-  const minutesSaved = Math.max(5, rawMinutes - shortSessionMinutes);
+  const shortSessionMinutes =
+    activeEmails.length === 0
+      ? 0
+      : Math.max(3, Math.round(urgentEmails.length * 1 + replyEmails.length * 1));
+  const minutesSaved =
+    activeEmails.length === 0 ? 0 : Math.max(5, rawMinutes - shortSessionMinutes);
 
   const keyHighlights: string[] = [];
   if (urgentEmails.length > 0) {

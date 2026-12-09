@@ -66,11 +66,8 @@ export const Header: React.FC<HeaderProps> = ({
             <Menu className="h-5 w-5" />
           </button>
 
-          <span className="text-[16px] font-bold tracking-tight text-neutral-900 whitespace-nowrap shrink-0 flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
-              S
-            </span>
-            <span>Sift Mail</span>
+          <span className="text-[17px] font-bold tracking-[-0.02em] text-neutral-900 whitespace-nowrap shrink-0">
+            Sift Mail
           </span>
         </div>
 
@@ -109,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
             <History className="h-4 w-4 text-neutral-500" />
             <span className="hidden sm:inline">Journal</span>
             {actionCount > 0 && (
-              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 font-mono text-[10px] font-semibold tabular-nums text-white">
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold tabular-nums text-white">
                 {actionCount}
               </span>
             )}

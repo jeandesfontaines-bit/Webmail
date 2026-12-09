@@ -37,7 +37,7 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
         <div className="absolute inset-y-0 right-0 flex items-center pr-2 gap-1.5">
           {value ? (
             <>
-              <span className="hidden sm:inline-block font-mono text-[11px] tabular-nums text-neutral-500">
+              <span className="hidden sm:inline-block text-[11px] tabular-nums text-neutral-500">
                 {resultCount}/{totalCount}
               </span>
               <button
@@ -51,7 +51,7 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
               </button>
             </>
           ) : (
-            <kbd className="hidden sm:inline-flex items-center justify-center rounded border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-mono font-medium text-neutral-400">
+            <kbd className="hidden sm:inline-flex items-center justify-center rounded border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-sans font-medium text-neutral-400">
               /
             </kbd>
           )}

@@ -34,6 +34,11 @@ const HOST = getHost();
 
 const app = express();
 
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 
 // Initialize Gemini API client with required User-Agent

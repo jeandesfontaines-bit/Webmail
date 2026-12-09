@@ -13,6 +13,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { classifyGoogleAuthError, ClassifiedAuthError } from './authError';
 
 // Initialize Firebase App singleton safely
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -36,6 +37,18 @@ let isSigningIn = false;
 // Cache the access token in memory only. NEVER localStorage / sessionStorage.
 let cachedAccessToken: string | null = null;
 
+export type GoogleSignInResult =
+  | { ok: true; user: User; accessToken: string }
+  | { ok: false; error: ClassifiedAuthError };
+
+const isRunningInIframe = (): boolean => {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+};
+
 export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
@@ -55,39 +68,43 @@ export const initAuth = (
   });
 };
 
-export const googleSignIn = async (): Promise<{
-  user: User;
-  accessToken: string;
-} | null> => {
+export const googleSignIn = async (): Promise<GoogleSignInResult> => {
+  if (isSigningIn) {
+    return {
+      ok: false,
+      error: classifyGoogleAuthError(
+        { code: 'auth/cancelled-popup-request' },
+        isRunningInIframe()
+      ),
+    };
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Failed to obtain Google access token');
+      return {
+        ok: false,
+        error: {
+          kind: 'unknown',
+          code: 'auth/missing-access-token',
+          isUserCancellation: false,
+          suggestNewTab: isRunningInIframe(),
+          message:
+            "Impossible de récupérer le jeton d'accès Gmail. Veuillez réessayer.",
+        },
+      };
     }
 
     cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
-  } catch (error: any) {
-    console.error('Google Sign-in error:', error);
-    const msg = error?.message || '';
-    if (
-      msg.includes('missing initial state') ||
-      msg.includes('sessionStorage') ||
-      error?.code === 'auth/missing-initial-state'
-    ) {
-      throw new Error(
-        'Browser storage partitioning blocked the sign-in session. Open the app in a new browser tab or allow third-party cookies.'
-      );
+    return { ok: true, user: result.user, accessToken: cachedAccessToken };
+  } catch (error: unknown) {
+    const classified = classifyGoogleAuthError(error, isRunningInIframe());
+    if (classified.kind === 'unknown') {
+      console.warn('Google Sign-in notice:', error);
     }
-    if (error?.code === 'auth/popup-blocked') {
-      throw new Error('Sign-in popup was blocked by your browser. Please allow popups for this site.');
-    }
-    if (error?.code === 'auth/popup-closed-by-user') {
-      throw new Error('Sign-in popup was closed before completing authentication.');
-    }
-    throw error;
+    return { ok: false, error: classified };
   } finally {
     isSigningIn = false;
   }

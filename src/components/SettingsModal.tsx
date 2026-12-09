@@ -339,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {isPurging && (
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-xs tabular-nums text-rose-900 font-medium">
+                <div className="flex justify-between text-xs tabular-nums text-rose-900 font-medium">
                   <span>Progression : {purgeProgress}%</span>
                   <span>{purgedCount} traités</span>
                 </div>

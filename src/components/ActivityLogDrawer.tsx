@@ -90,7 +90,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
                     )}
                     <div>
                       <h4 className="font-semibold text-neutral-900">{act.title}</h4>
-                      <span className="font-mono text-xs tabular-nums text-neutral-400">
+                      <span className="text-xs tabular-nums text-neutral-400">
                         {act.timestamp}
                       </span>
                     </div>
@@ -123,7 +123,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
 
         {/* Footer */}
         <div className="border-t border-neutral-200 px-5 py-3.5 bg-neutral-50 flex justify-between items-center text-[13px] text-neutral-600">
-          <span className="font-mono text-xs tabular-nums">
+          <span className="text-xs tabular-nums">
             {actions.filter((a) => !a.isUndone).length} action(s) active(s)
           </span>
           <button

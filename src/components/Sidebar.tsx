@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   yuhCount,
   icloudCount,
   infoCount,
-  minutesSaved = 9,
+  minutesSaved = 0,
   onRunAiSort,
   onComposeNew,
   onOpenSettings,
@@ -176,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
                   {aiSortStatus.total > 0 && (
-                    <span className="font-mono tabular-nums text-[11px] text-neutral-500">
+                    <span className="tabular-nums text-[11px] text-neutral-500">
                       {aiSortStatus.processed}/{aiSortStatus.total}
                     </span>
                   )}
@@ -224,11 +224,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   {unreadCount > 0 && (
-                    <span className="inline-flex min-w-[20px] items-center justify-center rounded-md bg-blue-600 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-white">
+                    <span className="inline-flex min-w-[20px] items-center justify-center rounded-md bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
                       {unreadCount}
                     </span>
                   )}
-                  <span className="font-mono text-xs tabular-nums text-neutral-400">
+                  <span className="text-xs tabular-nums text-neutral-400">
                     {totalActiveCount}
                   </span>
                 </span>
@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Prioritaires</span>
                 </span>
                 {urgentCount > 0 && (
-                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-700 shrink-0">
+                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-rose-700 shrink-0">
                     {urgentCount}
                   </span>
                 )}
@@ -269,9 +269,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                   <span className="truncate">Briefing du matin</span>
                 </span>
-                <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
-                  +{minutesSaved}m
-                </span>
+                {minutesSaved > 0 && (
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
+                    +{minutesSaved}m
+                  </span>
+                )}
               </button>
 
               <button
@@ -288,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Réponses Express</span>
                 </span>
                 {replyDeskCount > 0 && (
-                  <span className="font-mono text-xs font-semibold tabular-nums text-neutral-600 shrink-0">
+                  <span className="text-xs font-semibold tabular-nums text-neutral-600 shrink-0">
                     {replyDeskCount}
                   </span>
                 )}
@@ -312,7 +314,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Assura</span>
                 </span>
                 {assuraCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {assuraCount}
                   </span>
                 )}
@@ -328,7 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Yuh</span>
                 </span>
                 {yuhCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {yuhCount}
                   </span>
                 )}
@@ -344,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">iCloud</span>
                 </span>
                 {icloudCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {icloudCount}
                   </span>
                 )}
@@ -360,7 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Info & Reçus</span>
                 </span>
                 {infoCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {infoCount}
                   </span>
                 )}
@@ -376,7 +378,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Pubs & Spams</span>
                 </span>
                 {spamCount + newsletterCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {spamCount + newsletterCount}
                   </span>
                 )}
@@ -404,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Brouillons</span>
                 </span>
                 {draftsFolderCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {draftsFolderCount}
                   </span>
                 )}
@@ -424,7 +426,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Envoyés</span>
                 </span>
                 {sentCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {sentCount}
                   </span>
                 )}
@@ -444,7 +446,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Corbeille</span>
                 </span>
                 {trashCount > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {trashCount}
                   </span>
                 )}
@@ -469,7 +471,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <div className="px-2.5 py-0.5 text-xs text-neutral-500 flex items-center justify-between">
-          <span>{isLiveGmail ? 'Gmail synchronisé' : 'Boîte de démonstration'}</span>
+          <span>{isLiveGmail ? 'Gmail synchronisé' : 'Gmail non connecté'}</span>
         </div>
       </div>
     </div>

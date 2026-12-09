@@ -120,7 +120,7 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
             <h1 className="text-[15px] font-semibold tracking-tight text-neutral-900 truncate">
               {folderTitle}
             </h1>
-            <span className="font-mono text-xs tabular-nums text-neutral-500 shrink-0">
+            <span className="text-xs tabular-nums text-neutral-500 shrink-0">
               {emails.length} message{emails.length > 1 ? 's' : ''}
             </span>
           </div>
@@ -285,7 +285,7 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                             {displaySender}
                           </span>
                         </div>
-                        <span className="text-xs font-mono tabular-nums text-neutral-500 shrink-0">
+                        <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                           {new Date(email.date).toLocaleDateString('fr-FR', {
                             day: 'numeric',
                             month: 'short',

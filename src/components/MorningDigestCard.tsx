@@ -54,11 +54,11 @@ export const MorningDigestCard: React.FC<MorningDigestCardProps> = ({
 
         <div className="flex items-center gap-2 text-[13px] text-neutral-600">
           <Clock className="h-4 w-4 text-neutral-400" />
-          <span className="font-mono tabular-nums">
+          <span className="tabular-nums">
             Temps estimé : <strong className="text-neutral-900">{digest.estimatedMinutesToClear} min</strong>
           </span>
           <span aria-hidden="true" className="text-neutral-300">·</span>
-          <span className="font-mono tabular-nums text-emerald-700 font-semibold">
+          <span className="tabular-nums text-emerald-700 font-semibold">
             ~{digest.minutesSaved} min économisées
           </span>
         </div>
@@ -71,7 +71,7 @@ export const MorningDigestCard: React.FC<MorningDigestCardProps> = ({
             <AlertCircle className="h-4 w-4" />
             <span>Actions urgentes</span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
+          <div className="mt-2 text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
             {digest.urgentCount}
           </div>
           <p className="mt-1 text-xs text-neutral-600">
@@ -84,7 +84,7 @@ export const MorningDigestCard: React.FC<MorningDigestCardProps> = ({
             <Reply className="h-4 w-4 text-amber-600" />
             <span>Réponses préparées</span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
+          <div className="mt-2 text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
             {digest.needsReplyCount}
           </div>
           <p className="mt-1 text-xs text-neutral-600">
@@ -97,10 +97,10 @@ export const MorningDigestCard: React.FC<MorningDigestCardProps> = ({
             <ShieldAlert className="h-4 w-4 text-orange-600" />
             <span>Pubs & Spams</span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
+          <div className="mt-2 text-2xl font-bold tabular-nums tracking-tight text-neutral-900">
             {digest.spamCount + digest.newsletterCount}
           </div>
-          <p className="mt-1 text-xs text-neutral-600 font-mono tabular-nums">
+          <p className="mt-1 text-xs text-neutral-600 tabular-nums">
             {digest.spamCount} spam{digest.spamCount > 1 ? 's' : ''} · {digest.newsletterCount} newsletter{digest.newsletterCount > 1 ? 's' : ''}
           </p>
         </div>

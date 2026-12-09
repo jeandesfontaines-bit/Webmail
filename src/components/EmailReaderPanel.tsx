@@ -12,6 +12,7 @@ import {
   getRowBadges,
   getCategoryBadgeMeta,
 } from '../utils/emailVisuals';
+import { SenderGroup } from '../services/senderAnalytics';
 import {
   Archive,
   Trash2,
@@ -25,6 +26,8 @@ import {
   AlertCircle,
   Reply,
   FileText,
+  MailX,
+  ShieldAlert,
 } from 'lucide-react';
 
 function isHtmlEmail(body: string): boolean {
@@ -55,10 +58,13 @@ function buildSafeSrcDoc(html: string): string {
 
 interface EmailReaderPanelProps {
   email: EmailMessage | null;
+  senderStats?: SenderGroup | null;
   onArchive: (id: string) => void;
   onTrash: (id: string) => void;
   onRestore?: (id: string) => void;
   onToggleUnread?: (id: string) => void;
+  onUnsubscribeSender?: (group: SenderGroup) => void;
+  onMarkSenderSpam?: (group: SenderGroup) => void;
   onSendReply: (emailId: string, replyText: string) => void;
   onSaveDraft: (emailId: string, replyText: string) => void;
   showToast: (msg: string) => void;
@@ -66,10 +72,13 @@ interface EmailReaderPanelProps {
 
 export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   email,
+  senderStats,
   onArchive,
   onTrash,
   onRestore,
   onToggleUnread,
+  onUnsubscribeSender,
+  onMarkSenderSpam,
   onSendReply,
   onSaveDraft,
   showToast,
@@ -271,7 +280,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
             </div>
           </div>
 
-          <div className="text-neutral-500 text-right shrink-0 font-mono tabular-nums">
+          <div className="text-neutral-500 text-right shrink-0 tabular-nums">
             <div className="text-xs font-medium text-neutral-700">
               {new Date(email.date).toLocaleDateString('fr-FR', {
                 day: 'numeric',
@@ -287,6 +296,62 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Apple Mail-style Sender Intelligence Bar (for newsletters / spam / mailing lists) */}
+        {senderStats &&
+          email.status === 'inbox' &&
+          (senderStats.kind === 'newsletter' ||
+            senderStats.kind === 'spam' ||
+            senderStats.canUnsubscribe) && (
+            <div
+              className={`mt-4 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] ${
+                senderStats.kind === 'spam'
+                  ? 'border-rose-200 bg-rose-50/70 text-rose-950'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-800'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="font-semibold text-neutral-900">
+                  {senderStats.senderName} —{' '}
+                  <span className="tabular-nums text-blue-700">
+                    {senderStats.windowCount} message{senderStats.windowCount > 1 ? 's' : ''}
+                  </span>{' '}
+                  ces 30 derniers jours
+                </p>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  {senderStats.kind === 'spam'
+                    ? 'Expéditeur identifié comme spam ou indésirable.'
+                    : 'Liste de diffusion détectée — vous pouvez vous désabonner ou bloquer cet expéditeur.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {senderStats.canUnsubscribe && onUnsubscribeSender && (
+                  <button
+                    type="button"
+                    onClick={() => onUnsubscribeSender(senderStats)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                  >
+                    <MailX className="h-3.5 w-3.5" />
+                    Se désabonner
+                  </button>
+                )}
+                {onMarkSenderSpam && (
+                  <button
+                    type="button"
+                    onClick={() => onMarkSenderSpam(senderStats)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      senderStats.kind === 'spam'
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {senderStats.kind === 'spam' ? 'Bloquer spam' : 'Spam'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
         {/* Assistant Action Note */}
         {email.actionReason && (

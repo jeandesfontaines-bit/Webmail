@@ -23,6 +23,7 @@ import {
   logout,
   getCachedAccessToken,
 } from './services/auth';
+import { ClassifiedAuthError } from './services/authError';
 import {
   fetchGmailInbox,
   trashGmailMessage,
@@ -30,6 +31,8 @@ import {
   sendGmailMessage,
   createGmailDraft,
   modifyGmailLabels,
+  executeListUnsubscribe,
+  markGmailMessageAsSpam,
 } from './services/gmail';
 import {
   filterEmails,
@@ -37,7 +40,12 @@ import {
   SortOption,
 } from './services/emailSearchSort';
 import { runRealAiInboxSort } from './services/aiSort';
-import { SEED_DEMO_EMAILS } from './data/seedEmails';
+import {
+  CleanupTimeWindow,
+  SenderGroup,
+  getSenderStatsForEmail,
+  getWindowPhrase,
+} from './services/senderAnalytics';
 
 import { Header } from './components/Header';
 import { Sidebar, SidebarTab } from './components/Sidebar';
@@ -47,13 +55,14 @@ import { MorningDigestCard } from './components/MorningDigestCard';
 import { InboxCleanupView } from './components/InboxCleanupView';
 import { ReplyDeskView } from './components/ReplyDeskView';
 import { ActivityLogDrawer } from './components/ActivityLogDrawer';
-import { ConfirmModal } from './components/ConfirmModal';
+import { ConfirmModal, ConfirmSenderSummary } from './components/ConfirmModal';
 import { EmailDetailModal } from './components/EmailDetailModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { resolveGlobalShortcut } from './utils/keyboardShortcuts';
 import { SettingsModal } from './components/SettingsModal';
 import { ComposeModal } from './components/ComposeModal';
 
-import { Sparkles } from 'lucide-react';
+import { Sparkles, AlertCircle, ExternalLink, X } from 'lucide-react';
 
 const INITIAL_AI_SORT_STATUS: AiSortStatus = {
   phase: 'idle',
@@ -66,7 +75,7 @@ const INITIAL_AI_SORT_STATUS: AiSortStatus = {
 };
 
 export default function App() {
-  const [emails, setEmails] = useState<EmailMessage[]>(SEED_DEMO_EMAILS);
+  const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [mode, setMode] = useState<AssistantMode>('suggest');
   const [activeTab, setActiveTab] = useState<SidebarTab>('inbox');
   const [selectedReplyEmailId, setSelectedReplyEmailId] = useState<string | undefined>(undefined);
@@ -111,6 +120,7 @@ export default function App() {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
   const [isLiveGmail, setIsLiveGmail] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [authNotice, setAuthNotice] = useState<ClassifiedAuthError | null>(null);
 
   // Assistant Action Log & Undo history
   const [actions, setActions] = useState<AssistantActionRecord[]>([]);
@@ -128,8 +138,9 @@ export default function App() {
     title: string;
     message: string;
     confirmLabel: string;
-    type: 'danger' | 'primary' | 'warning';
+    type: 'danger' | 'primary' | 'warning' | 'unsubscribe';
     affectedItems: string[];
+    senderSummary?: ConfirmSenderSummary;
     onConfirm: () => void;
   }>({
     isOpen: false,
@@ -138,6 +149,7 @@ export default function App() {
     confirmLabel: 'Confirmer',
     type: 'danger',
     affectedItems: [],
+    senderSummary: undefined,
     onConfirm: () => {},
   });
 
@@ -190,17 +202,20 @@ export default function App() {
 
   const handleSignIn = async () => {
     setIsAuthLoading(true);
+    setAuthNotice(null);
     try {
       const result = await googleSignIn();
-      if (result) {
+      if (result.ok) {
         setUser(result.user);
         setIsLiveGmail(true);
+        setAuthNotice(null);
         showToast(`Connecté en tant que ${result.user.email}`);
         await loadGmailMessages(result.accessToken);
+      } else if (result.error.isUserCancellation && !result.error.suggestNewTab) {
+        showToast(result.error.message);
+      } else {
+        setAuthNotice(result.error);
       }
-    } catch (err: any) {
-      console.error('Sign-in failed:', err);
-      showToast(err.message || 'Connexion Google interrompue.');
     } finally {
       setIsAuthLoading(false);
     }
@@ -210,10 +225,11 @@ export default function App() {
     await logout();
     setUser(null);
     setIsLiveGmail(false);
-    setEmails(SEED_DEMO_EMAILS);
+    setEmails([]);
     setActions([]);
     setSelectedIndex(0);
-    showToast('Déconnecté de Gmail (mode démonstration réactivé).');
+    setDetailEmail(null);
+    showToast('Déconnecté de Gmail.');
   };
 
   const handleRefresh = async () => {
@@ -221,7 +237,7 @@ export default function App() {
     if (token && isLiveGmail) {
       await loadGmailMessages(token, searchQuery);
     } else {
-      showToast('Boîte de démonstration à jour.');
+      showToast('Connectez votre compte Gmail pour synchroniser vos messages.');
     }
   };
 
@@ -312,20 +328,78 @@ export default function App() {
     }
   };
 
+  const addDomainRuleIfMissing = useCallback(
+    (domain: string, targetCategory: 'spam' | 'newsletter', action: 'delete' | 'archive') => {
+      if (!domain) return;
+      setSettings((prev) => {
+        const alreadyExists = prev.customRules.some(
+          (r) => r.domain.toLowerCase() === domain.toLowerCase()
+        );
+        if (alreadyExists) return prev;
+        return {
+          ...prev,
+          customRules: [
+            ...prev.customRules,
+            {
+              id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              domain,
+              targetCategory,
+              action,
+            },
+          ],
+        };
+      });
+    },
+    []
+  );
+
   const requestTrashEmails = useCallback(
-    (emailIds: string[]) => {
+    (emailIds: string[], senderGroup?: SenderGroup) => {
       const targetEmails = emails.filter((e) => emailIds.includes(e.id));
       if (targetEmails.length === 0) return;
 
-      const titles = targetEmails.map((e) => `"${e.subject}" de ${e.senderName}`);
+      const titles = targetEmails.map((e) => `${e.subject || '(Sans objet)'} — ${e.senderName}`);
+
+      const senderSummary: ConfirmSenderSummary | undefined = senderGroup
+        ? {
+            senderName: senderGroup.senderName,
+            senderEmail: senderGroup.senderEmail,
+            countLabel: `${targetEmails.length} message${targetEmails.length > 1 ? 's' : ''}`,
+            unreadLabel:
+              senderGroup.unreadCount > 0
+                ? `${senderGroup.unreadCount} non lu${senderGroup.unreadCount > 1 ? 's' : ''}`
+                : 'tous lus',
+            badgeLabel:
+              senderGroup.kind === 'spam'
+                ? 'Spam'
+                : senderGroup.kind === 'newsletter'
+                ? 'Newsletter'
+                : undefined,
+            badgeTone:
+              senderGroup.kind === 'spam'
+                ? 'spam'
+                : senderGroup.kind === 'newsletter'
+                ? 'newsletter'
+                : 'neutral',
+            effects: [
+              `Déplacer ${targetEmails.length} message${targetEmails.length > 1 ? 's' : ''} vers la Corbeille`,
+              'Restaurable à tout moment depuis la Corbeille ou le Journal',
+            ],
+          }
+        : undefined;
 
       setConfirmModal({
         isOpen: true,
-        title: `Supprimer ${emailIds.length} message${emailIds.length === 1 ? '' : 's'} ?`,
-        message: 'Ces messages seront déplacés vers la Corbeille.',
+        title: senderGroup
+          ? `Supprimer les messages de ${senderGroup.senderName} ?`
+          : `Supprimer ${emailIds.length} message${emailIds.length === 1 ? '' : 's'} ?`,
+        message: senderGroup
+          ? `Les messages sélectionnés de cet expéditeur seront déplacés dans la Corbeille.`
+          : 'Ces messages seront déplacés vers la Corbeille.',
         confirmLabel: `Supprimer (${emailIds.length})`,
         type: 'danger',
         affectedItems: titles,
+        senderSummary,
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
@@ -343,7 +417,9 @@ export default function App() {
               minute: '2-digit',
             }),
             type: 'trash_spam',
-            title: `Suppression de ${emailIds.length} message(s)`,
+            title: senderGroup
+              ? `Suppression de ${emailIds.length} message(s) de ${senderGroup.senderName}`
+              : `Suppression de ${emailIds.length} message(s)`,
             details: `Corbeille : ${titles.slice(0, 3).join(', ')}`,
             targetEmailIds: emailIds,
             isUndone: false,
@@ -363,6 +439,163 @@ export default function App() {
       });
     },
     [emails, isLiveGmail, settings.dryRunMode, showToast, detailEmail]
+  );
+
+  const requestUnsubscribeSender = useCallback(
+    (group: SenderGroup, timeWindow: CleanupTimeWindow = '30d') => {
+      const targetIds = group.emails.map((e) => e.id);
+      if (targetIds.length === 0) return;
+      const periodText = getWindowPhrase(timeWindow);
+
+      setConfirmModal({
+        isOpen: true,
+        title: `Se désabonner de ${group.senderName} ?`,
+        message: `Cet expéditeur vous a envoyé ${group.windowCount} message${group.windowCount > 1 ? 's' : ''} ${periodText}.`,
+        confirmLabel: `Se désabonner et nettoyer (${targetIds.length})`,
+        type: 'unsubscribe',
+        affectedItems: group.emails.map((e) => e.subject || '(Sans objet)'),
+        senderSummary: {
+          senderName: group.senderName,
+          senderEmail: group.senderEmail,
+          countLabel: `${group.windowCount} message${group.windowCount > 1 ? 's' : ''}`,
+          unreadLabel:
+            group.unreadCount > 0
+              ? `${group.unreadCount} non lu${group.unreadCount > 1 ? 's' : ''}`
+              : 'tous lus',
+          badgeLabel: 'Newsletter & Promo',
+          badgeTone: 'newsletter',
+          effects: [
+            group.listUnsubscribeHeader
+              ? "Envoyer la requête de désabonnement (List-Unsubscribe)"
+              : `Créer une règle d'archivage automatique pour @${group.domain}`,
+            `Archiver les ${targetIds.length} message${targetIds.length > 1 ? 's' : ''} de cet expéditeur`,
+            `Classer automatiquement les futurs messages de ${group.domain}`,
+          ],
+        },
+        onConfirm: async () => {
+          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+
+          if (group.listUnsubscribeHeader && !settings.dryRunMode) {
+            await executeListUnsubscribe(group.listUnsubscribeHeader);
+          }
+
+          setEmails((prev) =>
+            prev.map((e) => (targetIds.includes(e.id) ? { ...e, status: 'archived' } : e))
+          );
+          if (detailEmail && targetIds.includes(detailEmail.id)) {
+            setDetailEmail(null);
+          }
+
+          addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
+
+          const record: AssistantActionRecord = {
+            id: `unsub-${Date.now()}`,
+            timestamp: new Date().toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            type: 'archive_newsletter',
+            title: `Désabonnement de ${group.senderName}`,
+            details: `${targetIds.length} message(s) archivé(s) et règle ajoutée pour ${group.domain}`,
+            targetEmailIds: targetIds,
+            isUndone: false,
+            canUndo: true,
+          };
+          setActions((prev) => [record, ...prev]);
+
+          const token = getCachedAccessToken();
+          if (token && isLiveGmail && !settings.dryRunMode) {
+            for (const id of targetIds) {
+              modifyGmailLabels(token, id, [], ['INBOX']).catch(console.error);
+            }
+          }
+
+          showToast(
+            `Désabonné de ${group.senderName} (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} archivé${targetIds.length > 1 ? 's' : ''}).`
+          );
+        },
+      });
+    },
+    [isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
+  );
+
+  const requestMarkSenderSpam = useCallback(
+    (group: SenderGroup, timeWindow: CleanupTimeWindow = '30d') => {
+      const targetIds = group.emails.map((e) => e.id);
+      if (targetIds.length === 0) return;
+      const periodText = getWindowPhrase(timeWindow);
+
+      setConfirmModal({
+        isOpen: true,
+        title: `Signaler ${group.senderName} comme spam ?`,
+        message: `Cet expéditeur vous a envoyé ${group.windowCount} message${group.windowCount > 1 ? 's' : ''} ${periodText}.`,
+        confirmLabel: `Bloquer et supprimer (${targetIds.length})`,
+        type: 'danger',
+        affectedItems: group.emails.map((e) => e.subject || '(Sans objet)'),
+        senderSummary: {
+          senderName: group.senderName,
+          senderEmail: group.senderEmail,
+          countLabel: `${group.windowCount} message${group.windowCount > 1 ? 's' : ''}`,
+          unreadLabel:
+            group.unreadCount > 0
+              ? `${group.unreadCount} non lu${group.unreadCount > 1 ? 's' : ''}`
+              : 'tous lus',
+          badgeLabel: 'Spam',
+          badgeTone: 'spam',
+          effects: [
+            isLiveGmail
+              ? `Signaler ${targetIds.length} message${targetIds.length > 1 ? 's' : ''} comme spam dans Gmail`
+              : `Déplacer ${targetIds.length} message${targetIds.length > 1 ? 's' : ''} vers la Corbeille`,
+            `Bloquer automatiquement les futurs e-mails de ${group.domain}`,
+          ],
+        },
+        onConfirm: async () => {
+          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+
+          setEmails((prev) =>
+            prev.map((e) =>
+              targetIds.includes(e.id)
+                ? { ...e, status: 'trashed', category: 'spam', spamConfidence: 0.99 }
+                : e
+            )
+          );
+          if (detailEmail && targetIds.includes(detailEmail.id)) {
+            setDetailEmail(null);
+          }
+
+          addDomainRuleIfMissing(group.domain, 'spam', 'delete');
+
+          const record: AssistantActionRecord = {
+            id: `spam-${Date.now()}`,
+            timestamp: new Date().toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            type: 'trash_spam',
+            title: `Spam bloqué : ${group.senderName}`,
+            details: `${targetIds.length} message(s) écarté(s) et domaine ${group.domain} bloqué`,
+            targetEmailIds: targetIds,
+            isUndone: false,
+            canUndo: true,
+          };
+          setActions((prev) => [record, ...prev]);
+
+          const token = getCachedAccessToken();
+          if (token && isLiveGmail && !settings.dryRunMode) {
+            for (const id of targetIds) {
+              markGmailMessageAsSpam(token, id).catch(() =>
+                trashGmailMessage(token, id).catch(console.error)
+              );
+            }
+          }
+
+          showToast(
+            `${group.senderName} signalé comme spam (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} supprimé${targetIds.length > 1 ? 's' : ''}).`
+          );
+        },
+      });
+    },
+    [isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
   );
 
   const handleRestoreFromTrash = useCallback(
@@ -479,7 +712,7 @@ export default function App() {
       id: `draft-${Date.now()}`,
       threadId: targetEmail.threadId,
       senderName: user?.displayName || 'Moi (Brouillon)',
-      senderEmail: user?.email || 'jean.desfontaines@gmail.com',
+      senderEmail: user?.email || '',
       recipientEmail: targetEmail.senderEmail,
       subject: targetEmail.subject.startsWith('Re:')
         ? targetEmail.subject
@@ -521,8 +754,8 @@ export default function App() {
     const newEmail: EmailMessage = {
       id: sentId,
       threadId: `thread-${sentId}`,
-      senderName: user?.displayName || 'Jean Desfontaines',
-      senderEmail: user?.email || 'jean.desfontaines@gmail.com',
+      senderName: user?.displayName || 'Moi',
+      senderEmail: user?.email || '',
       recipientEmail: payload.to,
       subject: payload.subject,
       snippet: payload.body.slice(0, 140),
@@ -569,7 +802,7 @@ export default function App() {
       id: draftId,
       threadId: `thread-${draftId}`,
       senderName: user?.displayName || 'Moi (Brouillon)',
-      senderEmail: user?.email || 'jean.desfontaines@gmail.com',
+      senderEmail: user?.email || '',
       recipientEmail: payload.to,
       subject: payload.subject,
       snippet: payload.body.slice(0, 140),
@@ -757,75 +990,67 @@ export default function App() {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = e.target;
       const isInput =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
-        target?.getAttribute('contenteditable') === 'true';
+        (target instanceof HTMLElement &&
+          (target.isContentEditable || target.getAttribute('contenteditable') === 'true'));
 
       if (isInput) {
-        if (e.key === 'Escape') target.blur();
+        if (e.key === 'Escape' && target instanceof HTMLElement) target.blur();
         return;
       }
 
       if (confirmModal.isOpen || isSettingsOpen || isComposeOpen) return;
 
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-        e.preventDefault();
-        setIsShortcutsOpen((prev) => !prev);
-        return;
-      }
+      const action = resolveGlobalShortcut(e);
+      if (!action) return;
 
-      if (e.key === 'c') {
-        e.preventDefault();
-        setIsComposeOpen(true);
-        return;
-      }
-
-      if (e.key === 'Escape') {
-        if (isShortcutsOpen) {
-          setIsShortcutsOpen(false);
-          return;
-        }
-        if (searchQuery) {
-          setSearchQuery('');
-          return;
-        }
-      }
-
-      if (e.key === '/') {
-        e.preventDefault();
-        setActiveTab('inbox');
-        setTimeout(() => inboxListRef.current?.focusSearch(), 50);
-        return;
-      }
-
-      if (e.key === 'ArrowDown' || e.key === 'j') {
-        e.preventDefault();
-        setSelectedIndex((prev) => Math.min(displayedEmails.length - 1, prev + 1));
-        return;
-      }
-
-      if (e.key === 'ArrowUp' || e.key === 'k') {
-        e.preventDefault();
-        setSelectedIndex((prev) => Math.max(0, prev - 1));
-        return;
-      }
-
-      if (e.key === 'e') {
-        if (currentSelectedEmail && currentSelectedEmail.status === 'inbox') {
+      switch (action) {
+        case 'toggle_shortcuts':
           e.preventDefault();
-          handleSingleArchive(currentSelectedEmail.id);
-        }
-        return;
-      }
-
-      if (e.key === 'd' || e.key === 'Delete') {
-        if (currentSelectedEmail && currentSelectedEmail.status !== 'trashed') {
+          setIsShortcutsOpen((prev) => !prev);
+          return;
+        case 'compose_new':
           e.preventDefault();
-          requestTrashEmails([currentSelectedEmail.id]);
-        }
-        return;
+          setIsComposeOpen(true);
+          return;
+        case 'escape':
+          if (isShortcutsOpen) {
+            setIsShortcutsOpen(false);
+            return;
+          }
+          if (searchQuery) {
+            setSearchQuery('');
+            return;
+          }
+          return;
+        case 'focus_search':
+          e.preventDefault();
+          setActiveTab('inbox');
+          setTimeout(() => inboxListRef.current?.focusSearch(), 50);
+          return;
+        case 'select_next':
+          e.preventDefault();
+          setSelectedIndex((prev) => Math.min(displayedEmails.length - 1, prev + 1));
+          return;
+        case 'select_prev':
+          e.preventDefault();
+          setSelectedIndex((prev) => Math.max(0, prev - 1));
+          return;
+        case 'archive_selected':
+          if (currentSelectedEmail && currentSelectedEmail.status === 'inbox') {
+            e.preventDefault();
+            handleSingleArchive(currentSelectedEmail.id);
+          }
+          return;
+        case 'trash_selected':
+          if (currentSelectedEmail && currentSelectedEmail.status !== 'trashed') {
+            e.preventDefault();
+            requestTrashEmails([currentSelectedEmail.id]);
+          }
+          return;
       }
     };
 
@@ -844,7 +1069,7 @@ export default function App() {
     requestTrashEmails,
   ]);
 
-  const userName = user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || 'Jean';
+  const userName = user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || '';
   const digest = useMemo(
     () => generateMorningDigest(emails, userName),
     [emails, userName]
@@ -867,6 +1092,48 @@ export default function App() {
         onTabChange={handleTabChange}
         onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
       />
+
+      {/* Non-blocking Auth Notice Banner */}
+      {authNotice && (
+        <div
+          role="alert"
+          className="border-b border-blue-200 bg-blue-50/90 px-4 py-2.5 text-[13px] text-neutral-800 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="h-4 w-4 text-blue-600 shrink-0" />
+            <span className="leading-snug">{authNotice.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {authNotice.suggestNewTab && typeof window !== 'undefined' && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Ouvrir dans un nouvel onglet</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={isAuthLoading}
+              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition-colors disabled:opacity-60"
+            >
+              Réessayer
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthNotice(null)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-blue-100 hover:text-neutral-900 transition-colors"
+              aria-label="Fermer l'alerte de connexion"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Shell: 3 Columns Fluid */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -946,12 +1213,7 @@ export default function App() {
                 isAuthenticated={Boolean(user)}
                 isAuthLoading={isAuthLoading}
                 onSignIn={handleSignIn}
-                onBulkCleanJunk={() => {
-                  const junkIds = activeInboxEmails
-                    .filter((e) => e.category === 'newsletter' || e.category === 'spam')
-                    .map((e) => e.id);
-                  if (junkIds.length > 0) requestTrashEmails(junkIds);
-                }}
+                onBulkCleanJunk={() => handleTabChange('cleanup')}
                 junkCount={newsletterCount + spamCount}
               />
 
@@ -959,10 +1221,17 @@ export default function App() {
               <div className="hidden md:flex flex-1 min-w-0 overflow-hidden bg-white">
                 <EmailReaderPanel
                   email={currentSelectedEmail}
+                  senderStats={
+                    currentSelectedEmail
+                      ? getSenderStatsForEmail(emails, currentSelectedEmail, '30d')
+                      : null
+                  }
                   onArchive={handleSingleArchive}
                   onTrash={(id) => requestTrashEmails([id])}
                   onRestore={handleRestoreFromTrash}
                   onToggleUnread={handleToggleUnread}
+                  onUnsubscribeSender={(group) => requestUnsubscribeSender(group, '30d')}
+                  onMarkSenderSpam={(group) => requestMarkSenderSpam(group, '30d')}
                   onSendReply={requestSendReply}
                   onSaveDraft={handleSaveDraft}
                   showToast={showToast}
@@ -1001,15 +1270,20 @@ export default function App() {
               <div className="max-w-5xl mx-auto space-y-5">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-neutral-900">
-                    Nettoyage & Désabonnement
+                    Expéditeurs, Spams & Désabonnements
                   </h1>
                   <p className="mt-1 text-[13px] text-neutral-500">
-                    Regroupe les newsletters et spams détectés pour un nettoyage rapide.
+                    Visualisez combien de messages chaque expéditeur vous envoie sur la période choisie pour vous désabonner ou bloquer en un coup d&apos;œil.
                   </p>
                 </div>
                 <InboxCleanupView
                   emails={emails}
-                  onBulkTrash={(ids) => requestTrashEmails(ids)}
+                  isAuthenticated={Boolean(user)}
+                  isAuthLoading={isAuthLoading}
+                  onSignIn={handleSignIn}
+                  onUnsubscribeSender={requestUnsubscribeSender}
+                  onMarkSenderSpam={requestMarkSenderSpam}
+                  onBulkTrash={(ids, senderGroup) => requestTrashEmails(ids, senderGroup)}
                   onBulkArchive={(ids) => handleBulkArchive(ids)}
                   onSingleTrash={(id) => requestTrashEmails([id])}
                   onSingleArchive={(id) => handleSingleArchive(id)}
@@ -1056,16 +1330,17 @@ export default function App() {
         onClose={() => setIsComposeOpen(false)}
         onSend={handleSendNewMessage}
         onSaveDraft={handleSaveNewDraft}
-        senderEmail={user?.email || 'jean.desfontaines@gmail.com'}
+        senderEmail={user?.email || 'Non connecté'}
       />
 
-      {/* Mobile Email Detail Modal */}
+      {/* Email Detail Modal (Mobile inbox or Desktop preview from Cleanup/Digest) */}
       <EmailDetailModal
         email={detailEmail}
         isOpen={
           Boolean(detailEmail) &&
-          typeof window !== 'undefined' &&
-          window.innerWidth < 768
+          (activeTab === 'cleanup' ||
+            activeTab === 'digest' ||
+            (typeof window !== 'undefined' && window.innerWidth < 768))
         }
         onClose={() => setDetailEmail(null)}
         onReply={(id) => {
@@ -1112,6 +1387,7 @@ export default function App() {
         confirmLabel={confirmModal.confirmLabel}
         type={confirmModal.type}
         affectedItems={confirmModal.affectedItems}
+        senderSummary={confirmModal.senderSummary}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
       />

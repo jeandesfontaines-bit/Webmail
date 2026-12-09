@@ -54,6 +54,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen || !email) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.key === 'Escape') {
         onClose();
@@ -141,7 +142,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
             </div>
           </div>
 
-          <div className="text-neutral-500 text-right shrink-0 font-mono tabular-nums text-xs">
+          <div className="text-neutral-500 text-right shrink-0 tabular-nums text-xs">
             <div>
               {new Date(email.date).toLocaleDateString('fr-FR', {
                 day: 'numeric',

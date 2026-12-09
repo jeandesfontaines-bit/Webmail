@@ -130,7 +130,7 @@ export const ReplyDeskView: React.FC<ReplyDeskViewProps> = ({
           <span className="text-[13px] font-semibold text-neutral-700">
             File de réponses
           </span>
-          <span className="font-mono text-xs font-semibold tabular-nums rounded-md bg-blue-600/10 text-blue-700 px-2 py-0.5">
+          <span className="text-xs font-semibold tabular-nums rounded-md bg-blue-600/10 text-blue-700 px-2 py-0.5">
             {selectedIndex + 1} / {replyQueue.length}
           </span>
           {activeEmail.priority === 'urgent' && (
@@ -188,7 +188,7 @@ export const ReplyDeskView: React.FC<ReplyDeskViewProps> = ({
                   </div>
                 </div>
               </div>
-              <span className="font-mono text-xs tabular-nums text-neutral-500 whitespace-nowrap">
+              <span className="text-xs tabular-nums text-neutral-500 whitespace-nowrap">
                 {new Date(activeEmail.date).toLocaleDateString('fr-FR', {
                   day: 'numeric',
                   month: 'short',
