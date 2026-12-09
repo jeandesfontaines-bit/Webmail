@@ -23,6 +23,7 @@ export interface SenderGroup {
   maxSpamConfidence: number;
   canUnsubscribe: boolean;
   listUnsubscribeHeader?: string;
+  listUnsubscribePostHeader?: string;
   frequencyLabel: string;
   emails: EmailMessage[];
 }
@@ -53,18 +54,21 @@ function classifySenderKind(emails: EmailMessage[]): {
   maxSpamConfidence: number;
   canUnsubscribe: boolean;
   listUnsubscribeHeader?: string;
+  listUnsubscribePostHeader?: string;
 } {
   let maxSpamConfidence = 0;
   let spamVotes = 0;
   let newsletterVotes = 0;
   let automatedVotes = 0;
   let listUnsubscribeHeader: string | undefined;
+  let listUnsubscribePostHeader: string | undefined;
 
   for (const e of emails) {
     const conf = e.spamConfidence ?? 0;
     if (conf > maxSpamConfidence) maxSpamConfidence = conf;
     if (e.listUnsubscribe && !listUnsubscribeHeader) {
       listUnsubscribeHeader = e.listUnsubscribe;
+      listUnsubscribePostHeader = e.listUnsubscribePost;
     }
 
     if (e.category === 'spam' || conf >= 0.75) {
@@ -93,7 +97,13 @@ function classifySenderKind(emails: EmailMessage[]): {
   const canUnsubscribe =
     Boolean(listUnsubscribeHeader) || kind === 'newsletter';
 
-  return { kind, maxSpamConfidence, canUnsubscribe, listUnsubscribeHeader };
+  return {
+    kind,
+    maxSpamConfidence,
+    canUnsubscribe,
+    listUnsubscribeHeader,
+    listUnsubscribePostHeader,
+  };
 }
 
 function formatFrequencyLabel(
@@ -152,8 +162,13 @@ export function groupEmailsBySender(
     const latest = sorted[0];
     const oldest = sorted[sorted.length - 1];
     const unreadCount = windowEmails.filter((e) => !e.isRead).length;
-    const { kind, maxSpamConfidence, canUnsubscribe, listUnsubscribeHeader } =
-      classifySenderKind(sorted);
+    const {
+      kind,
+      maxSpamConfidence,
+      canUnsubscribe,
+      listUnsubscribeHeader,
+      listUnsubscribePostHeader,
+    } = classifySenderKind(sorted);
 
     groups.push({
       senderKey,
@@ -169,6 +184,7 @@ export function groupEmailsBySender(
       maxSpamConfidence,
       canUnsubscribe,
       listUnsubscribeHeader,
+      listUnsubscribePostHeader,
       frequencyLabel: formatFrequencyLabel(windowEmails.length, timeWindow),
       emails: windowEmails,
     });

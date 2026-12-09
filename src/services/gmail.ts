@@ -5,6 +5,12 @@
 
 import { EmailMessage } from '../types';
 import { classifyEmail, generateDraftResponse } from './assistant';
+import { buildRawRfc2822Email, resolveUnsubscribeRequest } from './gmailHeaders';
+
+export interface ReplyThreadingHeaders {
+  inReplyTo?: string;
+  references?: string;
+}
 
 interface GmailHeader {
   name: string;
@@ -235,7 +241,10 @@ export async function fetchGmailInboxPage(
       const isUnread = Boolean(detail.labelIds?.includes('UNREAD'));
       const isStarred = Boolean(detail.labelIds?.includes('STARRED'));
 
+      const messageIdHeader = getHeader('message-id');
+      const referencesHeader = getHeader('references');
       const listUnsubscribeHeader = getHeader('list-unsubscribe');
+      const listUnsubscribePostHeader = getHeader('list-unsubscribe-post');
       const hasListUnsubscribe = Boolean(listUnsubscribeHeader || getHeader('list-id'));
       const precedence = getHeader('precedence').toLowerCase();
       const isBulk = precedence === 'bulk' || precedence === 'list';
@@ -283,6 +292,8 @@ export async function fetchGmailInboxPage(
       const emailObj: EmailMessage = {
         id: detail.id,
         threadId: detail.threadId,
+        rfcMessageId: messageIdHeader || undefined,
+        references: referencesHeader || undefined,
         senderName: senderName || senderEmail,
         senderEmail,
         recipientEmail: toRaw,
@@ -301,6 +312,7 @@ export async function fetchGmailInboxPage(
         status: 'inbox',
         isIcloudForward,
         listUnsubscribe: listUnsubscribeHeader || undefined,
+        listUnsubscribePost: listUnsubscribePostHeader || undefined,
         attachments: attachments && attachments.length > 0 ? attachments : undefined,
       };
 
@@ -357,19 +369,32 @@ export async function fetchGmailAttachment(
 }
 
 /**
- * Execute List-Unsubscribe (One-Click or URL)
+ * Execute List-Unsubscribe following RFC 8058:
+ * Uses POST (List-Unsubscribe=One-Click) only when List-Unsubscribe-Post is present,
+ * otherwise falls back to GET.
  */
-export async function executeListUnsubscribe(unsubscribeHeader: string): Promise<boolean> {
+export async function executeListUnsubscribe(
+  unsubscribeHeader: string,
+  unsubscribePostHeader?: string
+): Promise<boolean> {
   try {
-    const urlMatch = unsubscribeHeader.match(/<(https?:\/\/[^>]+)>/);
-    if (urlMatch && urlMatch[1]) {
-      const unsubUrl = urlMatch[1];
-      // Try GET or POST
-      await fetch(unsubUrl, { method: 'POST', mode: 'no-cors' }).catch(() =>
-        fetch(unsubUrl, { method: 'GET', mode: 'no-cors' })
-      );
-      return true;
+    const plan = resolveUnsubscribeRequest(unsubscribeHeader, unsubscribePostHeader);
+    if (!plan) return false;
+
+    if (plan.method === 'POST') {
+      await fetch(plan.url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: plan.contentType ? { 'Content-Type': plan.contentType } : undefined,
+        body: plan.body,
+      });
+    } else {
+      await fetch(plan.url, {
+        method: 'GET',
+        mode: 'no-cors',
+      });
     }
+    return true;
   } catch (err) {
     console.warn('Unsubscribe request error:', err);
   }
@@ -458,21 +483,17 @@ export async function createGmailDraft(
   to: string,
   subject: string,
   body: string,
-  threadId?: string
+  threadId?: string,
+  replyHeaders?: ReplyThreadingHeaders
 ): Promise<{ id: string }> {
-  const cleanSubject = threadId
-    ? subject.startsWith('Re:')
-      ? subject
-      : `Re: ${subject}`
-    : subject;
-  const rawEmail = [
-    `To: ${to}`,
-    `Subject: ${cleanSubject}`,
-    `Content-Type: text/plain; charset=UTF-8`,
-    ...(threadId ? [`In-Reply-To: ${threadId}`, `References: ${threadId}`] : []),
-    '',
+  const rawEmail = buildRawRfc2822Email({
+    to,
+    subject,
     body,
-  ].join('\r\n');
+    isReply: Boolean(threadId || replyHeaders?.inReplyTo),
+    inReplyToMessageId: replyHeaders?.inReplyTo,
+    existingReferences: replyHeaders?.references,
+  });
 
   const encoded = encodeBase64Url(rawEmail);
 
@@ -505,21 +526,17 @@ export async function sendGmailMessage(
   to: string,
   subject: string,
   body: string,
-  threadId?: string
+  threadId?: string,
+  replyHeaders?: ReplyThreadingHeaders
 ): Promise<{ id: string }> {
-  const cleanSubject = threadId
-    ? subject.startsWith('Re:')
-      ? subject
-      : `Re: ${subject}`
-    : subject;
-  const rawEmail = [
-    `To: ${to}`,
-    `Subject: ${cleanSubject}`,
-    `Content-Type: text/plain; charset=UTF-8`,
-    ...(threadId ? [`In-Reply-To: ${threadId}`, `References: ${threadId}`] : []),
-    '',
+  const rawEmail = buildRawRfc2822Email({
+    to,
+    subject,
     body,
-  ].join('\r\n');
+    isReply: Boolean(threadId || replyHeaders?.inReplyTo),
+    inReplyToMessageId: replyHeaders?.inReplyTo,
+    existingReferences: replyHeaders?.references,
+  });
 
   const encoded = encodeBase64Url(rawEmail);
 

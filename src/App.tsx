@@ -517,7 +517,10 @@ export default function App() {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
           if (group.listUnsubscribeHeader && !settings.dryRunMode) {
-            await executeListUnsubscribe(group.listUnsubscribeHeader);
+            await executeListUnsubscribe(
+              group.listUnsubscribeHeader,
+              group.listUnsubscribePostHeader
+            );
           }
 
           setEmails((prev) =>
@@ -736,7 +739,11 @@ export default function App() {
         targetEmail.senderEmail,
         targetEmail.subject,
         replyText,
-        targetEmail.threadId
+        targetEmail.threadId,
+        {
+          inReplyTo: targetEmail.rfcMessageId,
+          references: targetEmail.references,
+        }
       )
         .then(() => showToast(`Réponse envoyée à ${targetEmail.senderName}`))
         .catch((err) => showToast(`Erreur d'envoi Gmail : ${err.message || 'Échec'}`));
@@ -778,7 +785,11 @@ export default function App() {
           targetEmail.senderEmail,
           targetEmail.subject,
           replyText,
-          targetEmail.threadId
+          targetEmail.threadId,
+          {
+            inReplyTo: targetEmail.rfcMessageId,
+            references: targetEmail.references,
+          }
         );
         showToast(`Brouillon enregistré dans Gmail pour ${targetEmail.senderName}`);
       } catch {

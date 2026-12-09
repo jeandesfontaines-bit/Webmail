@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { AppSettings, CustomRule, EmailCategory, ListDensity } from '../types';
 import { X, Sliders, ShieldCheck, Trash2, Square, Rows3 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isPurging, setIsPurging] = useState<boolean>(false);
   const [purgeProgress, setPurgeProgress] = useState<number>(0);
   const [purgedCount, setPurgedCount] = useState<number>(0);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
   const shouldStopPurgeRef = React.useRef<boolean>(false);
 
   useEffect(() => {
@@ -52,17 +54,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setListDensity(settings.listDensity || 'comfortable');
       setWhitelist(settings.whitelist);
       setCustomRules(settings.customRules);
+      setWhitelistInput('');
+      setDomainInput('');
+      setShowDiscardConfirm(false);
     }
   }, [isOpen, settings]);
 
+  const hasUnsavedChanges = useMemo(() => {
+    const savedDensity = settings.listDensity || 'comfortable';
+    return (
+      dryRunMode !== settings.dryRunMode ||
+      autoUnsubscribe !== settings.autoUnsubscribe ||
+      listDensity !== savedDensity ||
+      whitelistInput.trim().length > 0 ||
+      domainInput.trim().length > 0 ||
+      JSON.stringify(whitelist) !== JSON.stringify(settings.whitelist) ||
+      JSON.stringify(customRules) !== JSON.stringify(settings.customRules)
+    );
+  }, [
+    dryRunMode,
+    autoUnsubscribe,
+    listDensity,
+    whitelistInput,
+    domainInput,
+    whitelist,
+    customRules,
+    settings,
+  ]);
+
+  const requestClose = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setShowDiscardConfirm(true);
+    } else {
+      onClose();
+    }
+  }, [hasUnsavedChanges, onClose]);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || showDiscardConfirm) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        requestClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, showDiscardConfirm, requestClose]);
 
   if (!isOpen) return null;
 
@@ -173,34 +211,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 backdrop-blur-[2px] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      onClick={onClose}
-    >
+    <>
       <div
-        className="w-full max-w-2xl rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 backdrop-blur-[2px] p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        onClick={requestClose}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4 bg-neutral-50">
-          <div className="flex items-center gap-2.5">
-            <Sliders className="h-4 w-4 text-blue-600" />
-            <h3 id="settings-modal-title" className="text-[15px] font-bold text-neutral-900">
-              Règles & Réglages
-            </h3>
+        <div
+          className="w-full max-w-2xl rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4 bg-neutral-50">
+            <div className="flex items-center gap-2.5">
+              <Sliders className="h-4 w-4 text-blue-600" />
+              <h3 id="settings-modal-title" className="text-[15px] font-bold text-neutral-900">
+                Règles & Réglages
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={requestClose}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
+              aria-label="Fermer les réglages"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
-            aria-label="Fermer les réglages"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
         {/* Content */}
         <div className="p-6 space-y-6 overflow-y-auto flex-1 text-[13px]">
@@ -463,7 +502,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex items-center justify-end gap-2 border-t border-neutral-200 px-6 py-3.5 bg-neutral-50">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-lg px-4 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
           >
             Annuler
@@ -478,5 +517,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      isOpen={showDiscardConfirm}
+      title="Ignorer les modifications ?"
+      message="Vous avez modifié vos réglages sans les enregistrer. Voulez-vous fermer sans sauvegarder ?"
+      confirmLabel="Ignorer et fermer"
+      cancelLabel="Continuer l'édition"
+      type="warning"
+      onConfirm={() => {
+        setShowDiscardConfirm(false);
+        onClose();
+      }}
+      onCancel={() => setShowDiscardConfirm(false)}
+    />
+  </>
   );
 };

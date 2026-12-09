@@ -38,7 +38,10 @@ export interface EmailMessage {
   suggestedDraftReply?: string;
   status: 'inbox' | 'trashed' | 'archived' | 'replied' | 'sent' | 'draft';
   isIcloudForward?: boolean;
+  rfcMessageId?: string;
+  references?: string;
   listUnsubscribe?: string;
+  listUnsubscribePost?: string;
   attachments?: {
     id: string;
     filename: string;
