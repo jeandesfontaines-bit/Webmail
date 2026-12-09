@@ -4,8 +4,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { AppSettings, CustomRule, EmailCategory } from '../types';
-import { X, Sliders, ShieldCheck, Trash2, Square } from 'lucide-react';
+import { AppSettings, CustomRule, EmailCategory, ListDensity } from '../types';
+import { X, Sliders, ShieldCheck, Trash2, Square, Rows3 } from 'lucide-react';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -29,6 +29,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [dryRunMode, setDryRunMode] = useState<boolean>(settings.dryRunMode);
   const [autoUnsubscribe, setAutoUnsubscribe] = useState<boolean>(settings.autoUnsubscribe);
+  const [listDensity, setListDensity] = useState<ListDensity>(
+    settings.listDensity || 'comfortable'
+  );
   const [whitelistInput, setWhitelistInput] = useState<string>('');
   const [whitelist, setWhitelist] = useState<string[]>(settings.whitelist);
 
@@ -45,6 +48,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (isOpen) {
       setDryRunMode(settings.dryRunMode);
       setAutoUnsubscribe(settings.autoUnsubscribe);
+      setListDensity(settings.listDensity || 'comfortable');
       setWhitelist(settings.whitelist);
       setCustomRules(settings.customRules);
     }
@@ -94,6 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onSaveSettings({
       dryRunMode,
       autoUnsubscribe,
+      listDensity,
       whitelist,
       customRules,
     });
@@ -160,6 +165,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-6 overflow-y-auto flex-1 text-[13px]">
+          {/* Densité de la liste */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+            <div>
+              <div className="font-semibold text-neutral-900 flex items-center gap-1.5">
+                <Rows3 className="h-4 w-4 text-blue-600" />
+                <span>Densité de la liste</span>
+              </div>
+              <p className="mt-0.5 text-neutral-500">
+                Choisissez entre un affichage aéré avec badges ou une vue compacte plus dense.
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Densité de la liste des messages"
+              className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 shrink-0 self-start sm:self-center"
+            >
+              <button
+                type="button"
+                aria-pressed={listDensity === 'comfortable'}
+                onClick={() => setListDensity('comfortable')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  listDensity === 'comfortable'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                Confort
+              </button>
+              <button
+                type="button"
+                aria-pressed={listDensity === 'compact'}
+                onClick={() => setListDensity('compact')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  listDensity === 'compact'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                Compact
+              </button>
+            </div>
+          </div>
+
           {/* Mode Test (Dry-Run) */}
           <div className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
             <div>

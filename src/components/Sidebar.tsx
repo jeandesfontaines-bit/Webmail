@@ -56,7 +56,6 @@ interface SidebarProps {
   mode: AssistantMode;
   onToggleMode: (newMode: AssistantMode) => void;
   minutesSaved?: number;
-  onOpenShortcuts: () => void;
   onRunAiSort: () => void;
   onComposeNew: () => void;
   onOpenSettings: () => void;
@@ -85,6 +84,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   yuhCount,
   icloudCount,
   infoCount,
+  mode,
+  onToggleMode,
   minutesSaved = 0,
   onRunAiSort,
   onComposeNew,
@@ -457,7 +458,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Footer */}
-      <div className="pt-2.5 mt-2 border-t border-neutral-200 space-y-1">
+      <div className="pt-2.5 mt-2 border-t border-neutral-200 space-y-2">
+        {/* Assistant Mode Segmented Toggle (Suggestion / Actif) */}
+        <div
+          role="group"
+          aria-label="Mode de l'assistant"
+          className="grid grid-cols-2 rounded-lg border border-neutral-200 bg-neutral-100/80 p-0.5 text-xs"
+        >
+          <button
+            type="button"
+            aria-pressed={mode === 'suggest'}
+            onClick={() => onToggleMode('suggest')}
+            className={`rounded-md py-1 font-medium transition-colors ${
+              mode === 'suggest'
+                ? 'bg-white text-neutral-900 font-semibold shadow-xs'
+                : 'text-neutral-600 hover:text-neutral-900'
+            }`}
+          >
+            Suggestion
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'act'}
+            onClick={() => onToggleMode('act')}
+            className={`rounded-md py-1 font-medium transition-colors ${
+              mode === 'act'
+                ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                : 'text-neutral-600 hover:text-neutral-900'
+            }`}
+          >
+            Actif
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => {

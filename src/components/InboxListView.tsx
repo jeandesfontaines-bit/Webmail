@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useImperativeHandle, forwardRef } from 'react';
-import { EmailMessage } from '../types';
+import { EmailMessage, ListDensity } from '../types';
 import { SearchBar } from './SearchBar';
 import { SortDropdown } from './SortDropdown';
 import { SortOption } from '../services/emailSearchSort';
@@ -43,6 +43,8 @@ interface InboxListViewProps {
   onSignIn: () => void;
   onBulkCleanJunk?: () => void;
   junkCount?: number;
+  density?: ListDensity;
+  isReaderOpen?: boolean;
 }
 
 export interface InboxListViewRef {
@@ -95,6 +97,8 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       onSignIn,
       onBulkCleanJunk,
       junkCount = 0,
+      density = 'comfortable',
+      isReaderOpen = false,
     },
     ref
   ) => {
@@ -112,7 +116,11 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
     return (
       <section
         aria-label={`Liste — ${folderTitle}`}
-        className="w-full md:w-[400px] lg:w-[420px] shrink-0 flex flex-col h-full bg-white border-r border-neutral-200 overflow-hidden"
+        className={`flex flex-col h-full bg-white overflow-hidden ${
+          isReaderOpen
+            ? 'w-full md:w-[390px] lg:w-[420px] shrink-0 md:border-r md:border-neutral-200'
+            : 'flex-1 min-w-0'
+        }`}
       >
         {/* Folder Heading + Controls */}
         <div className="px-4 pt-3.5 pb-3 border-b border-neutral-200 bg-white space-y-2.5 shrink-0">
@@ -233,6 +241,8 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                   ? `À : ${email.recipientEmail || '(Destinataire)'}`
                   : email.senderName || email.senderEmail;
 
+              const isCompact = density === 'compact';
+
               return (
                 <li key={email.id} className="relative">
                   <button
@@ -242,7 +252,9 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                       onSelectEmail(email);
                     }}
                     aria-current={isSelected ? 'true' : undefined}
-                    className={`group relative w-full text-left flex items-start gap-3 px-4 py-3.5 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
+                    className={`group relative w-full text-left flex items-start transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
+                      isCompact ? 'gap-2.5 px-3.5 py-2' : 'gap-3 px-4 py-3.5'
+                    } ${
                       isSelected
                         ? 'bg-blue-600/[0.08]'
                         : 'bg-white hover:bg-neutral-100/80'
@@ -259,16 +271,18 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                     {/* Deterministic colored avatar */}
                     <div
                       aria-hidden="true"
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+                      className={`mt-0.5 flex shrink-0 items-center justify-center rounded-full font-semibold ring-1 ${
+                        isCompact ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
+                      } ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
                     >
                       {avatar.initials}
                     </div>
 
                     {/* Email metadata & content */}
                     <div className="flex-1 min-w-0">
-                      {/* Row 1: Unread 8px accent dot + Sender + Tabular date */}
+                      {/* Row 1: Unread 8px accent dot + Sender + (inline primary badge in compact) + Date */}
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           {!email.isRead && (
                             <span
                               className="h-2 w-2 rounded-full bg-blue-600 shrink-0"
@@ -284,6 +298,13 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                           >
                             {displaySender}
                           </span>
+                          {isCompact && badges[0] && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none shrink-0 ${badges[0].bgClass} ${badges[0].textClass} ${badges[0].borderClass}`}
+                            >
+                              {badges[0].label}
+                            </span>
+                          )}
                         </div>
                         <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                           {new Date(email.date).toLocaleDateString('fr-FR', {
@@ -293,44 +314,67 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                         </span>
                       </div>
 
-                      {/* Row 2: Subject */}
-                      <div
-                        className={`mt-0.5 truncate text-[13px] leading-snug ${
-                          !email.isRead
-                            ? 'font-semibold text-neutral-900'
-                            : 'font-medium text-neutral-800'
-                        }`}
-                      >
-                        {email.subject || '(Sans objet)'}
-                      </div>
-
-                      {/* Row 3: Snippet */}
-                      <p className="mt-0.5 truncate text-[13px] text-neutral-500 leading-snug">
-                        {previewText || '(Message sans aperçu)'}
-                      </p>
-
-                      {/* Row 4: Colored Priority & Category Badges */}
-                      {badges.length > 0 && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {badges.map((badge) => (
-                            <span
-                              key={badge.label}
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-none ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
-                            >
-                              {badge.kind === 'urgent' ? (
-                                <AlertCircle className="h-3 w-3 shrink-0" />
-                              ) : badge.kind === 'action' ? (
-                                <Reply className="h-3 w-3 shrink-0" />
-                              ) : (
-                                <span
-                                  aria-hidden="true"
-                                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
-                                />
-                              )}
-                              <span>{badge.label}</span>
-                            </span>
-                          ))}
+                      {isCompact ? (
+                        /* Compact Row 2: Subject + Snippet inline */
+                        <div className="mt-0.5 truncate text-[12.5px] leading-snug text-neutral-500">
+                          <span
+                            className={
+                              !email.isRead
+                                ? 'font-semibold text-neutral-900'
+                                : 'font-medium text-neutral-800'
+                            }
+                          >
+                            {email.subject || '(Sans objet)'}
+                          </span>
+                          {previewText && (
+                            <>
+                              <span className="mx-1.5 text-neutral-300">—</span>
+                              <span>{previewText}</span>
+                            </>
+                          )}
                         </div>
+                      ) : (
+                        <>
+                          {/* Comfortable Row 2: Subject */}
+                          <div
+                            className={`mt-0.5 truncate text-[13px] leading-snug ${
+                              !email.isRead
+                                ? 'font-semibold text-neutral-900'
+                                : 'font-medium text-neutral-800'
+                            }`}
+                          >
+                            {email.subject || '(Sans objet)'}
+                          </div>
+
+                          {/* Comfortable Row 3: Snippet */}
+                          <p className="mt-0.5 truncate text-[13px] text-neutral-500 leading-snug">
+                            {previewText || '(Message sans aperçu)'}
+                          </p>
+
+                          {/* Comfortable Row 4: Colored Priority & Category Badges */}
+                          {badges.length > 0 && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {badges.map((badge) => (
+                                <span
+                                  key={badge.label}
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-none ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                                >
+                                  {badge.kind === 'urgent' ? (
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                  ) : badge.kind === 'action' ? (
+                                    <Reply className="h-3 w-3 shrink-0" />
+                                  ) : (
+                                    <span
+                                      aria-hidden="true"
+                                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
+                                    />
+                                  )}
+                                  <span>{badge.label}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </button>

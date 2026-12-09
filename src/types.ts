@@ -55,11 +55,14 @@ export interface CustomRule {
   action: 'archive' | 'delete' | 'label' | 'none';
 }
 
+export type ListDensity = 'comfortable' | 'compact';
+
 export interface AppSettings {
   dryRunMode: boolean;
   autoUnsubscribe: boolean;
   whitelist: string[];
   customRules: CustomRule[];
+  listDensity?: ListDensity;
 }
 
 export interface DigestSummary {

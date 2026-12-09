@@ -6,6 +6,7 @@
 import React, { useEffect } from 'react';
 import { EmailMessage } from '../types';
 import { getSenderAvatarStyle, getRowBadges } from '../utils/emailVisuals';
+import { isHtmlEmail, buildSafeSrcDoc } from '../utils/emailHtml';
 import { X, Trash2, Archive, Reply, AlertCircle } from 'lucide-react';
 
 interface EmailDetailModalProps {
@@ -15,32 +16,6 @@ interface EmailDetailModalProps {
   onReply: (emailId: string) => void;
   onTrash: (emailId: string) => void;
   onArchive: (emailId: string) => void;
-}
-
-function isHtmlEmail(body: string): boolean {
-  return /<(html|head|body|div|p|table|tr|td|br|span|a|img|style)\b[^>]*>/i.test(body);
-}
-
-function buildSafeSrcDoc(html: string): string {
-  const baseStyles = `<style>
-    html, body {
-      margin: 0;
-      padding: 16px 18px;
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 14px;
-      line-height: 1.65;
-      color: #262626;
-      background: #ffffff;
-      word-break: break-word;
-    }
-    img { max-width: 100%; height: auto; }
-    table { max-width: 100% !important; }
-    a { color: #2563eb; }
-  </style>`;
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (match) => `${match}${baseStyles}`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${baseStyles}</head><body>${html}</body></html>`;
 }
 
 export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
@@ -167,8 +142,8 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
         {email.body && isHtmlEmail(email.body) ? (
           <iframe
             title={`Contenu de ${email.subject}`}
-            sandbox=""
-            srcDoc={buildSafeSrcDoc(email.body)}
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            srcDoc={buildSafeSrcDoc(email.body, '16px 18px')}
             className="w-full flex-1 min-h-[280px] border-0 bg-white"
           />
         ) : (

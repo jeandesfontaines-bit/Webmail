@@ -13,6 +13,7 @@ import {
   getCategoryBadgeMeta,
 } from '../utils/emailVisuals';
 import { SenderGroup } from '../services/senderAnalytics';
+import { isHtmlEmail, buildSafeSrcDoc } from '../utils/emailHtml';
 import {
   Archive,
   Trash2,
@@ -28,33 +29,8 @@ import {
   FileText,
   MailX,
   ShieldAlert,
+  X,
 } from 'lucide-react';
-
-function isHtmlEmail(body: string): boolean {
-  return /<(html|head|body|div|p|table|tr|td|br|span|a|img|style)\b[^>]*>/i.test(body);
-}
-
-function buildSafeSrcDoc(html: string): string {
-  const baseStyles = `<style>
-    html, body {
-      margin: 0;
-      padding: 18px 22px;
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 14px;
-      line-height: 1.65;
-      color: #262626;
-      background: #ffffff;
-      word-break: break-word;
-    }
-    img { max-width: 100%; height: auto; }
-    table { max-width: 100% !important; }
-    a { color: #2563eb; text-decoration: underline; }
-  </style>`;
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (match) => `${match}${baseStyles}`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${baseStyles}</head><body>${html}</body></html>`;
-}
 
 interface EmailReaderPanelProps {
   email: EmailMessage | null;
@@ -67,6 +43,7 @@ interface EmailReaderPanelProps {
   onMarkSenderSpam?: (group: SenderGroup) => void;
   onSendReply: (emailId: string, replyText: string) => void;
   onSaveDraft: (emailId: string, replyText: string) => void;
+  onClose?: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -81,6 +58,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   onMarkSenderSpam,
   onSendReply,
   onSaveDraft,
+  onClose,
   showToast,
 }) => {
   const [tone, setTone] = useState<'concise' | 'professional' | 'friendly' | 'custom'>('concise');
@@ -246,6 +224,21 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
               </button>
             </>
           )}
+
+          {onClose && (
+            <>
+              <div className="h-5 w-px bg-neutral-200 mx-1" />
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                title="Fermer (Échap)"
+                aria-label="Fermer le panneau de lecture"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -369,8 +362,8 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
           {email.body && isHtmlEmail(email.body) ? (
             <iframe
               title={`Contenu de ${email.subject}`}
-              sandbox=""
-              srcDoc={buildSafeSrcDoc(email.body)}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              srcDoc={buildSafeSrcDoc(email.body, '18px 22px')}
               className="w-full min-h-[340px] rounded-xl border border-neutral-200 bg-white"
             />
           ) : (

@@ -87,13 +87,24 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
       const saved = localStorage.getItem('sift_mail_settings');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          dryRunMode: true,
+          autoUnsubscribe: true,
+          whitelist: [],
+          customRules: [],
+          listDensity: 'comfortable',
+          ...parsed,
+        };
+      }
     } catch {}
     return {
       dryRunMode: true,
       autoUnsubscribe: true,
       whitelist: [],
       customRules: [],
+      listDensity: 'comfortable',
     };
   });
 
@@ -110,7 +121,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [currentSort, setCurrentSort] = useState<SortOption>('date_desc');
-  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [selectedIndex, setSelectedIndex] = useState<number>(-1);
 
   // Keyboard Shortcuts modal state
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
@@ -170,7 +181,7 @@ export default function App() {
       try {
         const liveEmails = await fetchGmailInbox(accessToken, 40, query);
         setEmails(liveEmails);
-        setSelectedIndex(0);
+        setSelectedIndex(-1);
         if (liveEmails.length > 0) {
           showToast(`Synchronisé : ${liveEmails.length} messages`);
         }
@@ -227,7 +238,7 @@ export default function App() {
     setIsLiveGmail(false);
     setEmails([]);
     setActions([]);
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
     setDetailEmail(null);
     showToast('Déconnecté de Gmail.');
   };
@@ -310,18 +321,19 @@ export default function App() {
     if (newMode === 'act') {
       const sweepResult = executeActModeSweep(emails);
       if (sweepResult.affectedCount > 0) {
+        if (isLiveGmail && !settings.dryRunMode) {
+          requestTrashEmails(sweepResult.actionRecord.targetEmailIds);
+          return;
+        }
         setEmails(sweepResult.updatedEmails);
         setActions((prev) => [sweepResult.actionRecord, ...prev]);
-
-        const token = getCachedAccessToken();
-        if (token && isLiveGmail && !settings.dryRunMode) {
-          sweepResult.actionRecord.targetEmailIds.forEach((id) => {
-            trashGmailMessage(token, id).catch(console.error);
-          });
-        }
-        showToast(`Mode Actif : ${sweepResult.affectedCount} spams nettoyés.`);
+        showToast(
+          settings.dryRunMode
+            ? `Mode Actif (simulation) : ${sweepResult.affectedCount} spams identifiés.`
+            : `Mode Actif : ${sweepResult.affectedCount} spams nettoyés.`
+        );
       } else {
-        showToast('Mode Actif : Aucun spam à nettoyer.');
+        showToast('Mode Actif activé — aucun spam à nettoyer pour le moment.');
       }
     } else {
       showToast('Mode Suggestion actif.');
@@ -850,15 +862,17 @@ export default function App() {
     showToast(`Action annulée : ${action.title}`);
   };
 
-  // Reset selected row when changing tab or category filter
+  // Reset selected row when changing tab or category filter (keep reader closed until user clicks an email)
   const handleTabChange = useCallback((tab: SidebarTab) => {
     setActiveTab(tab);
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
+    setDetailEmail(null);
   }, []);
 
   const handleCategoryChange = useCallback((cat: string) => {
     setCategoryFilter(cat);
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
+    setDetailEmail(null);
   }, []);
 
   // Counts & Filtered lists
@@ -978,14 +992,15 @@ export default function App() {
     return sortEmails(filtered, currentSort);
   }, [emails, activeInboxEmails, activeTab, categoryFilter, searchQuery, currentSort]);
 
-  // Keep selected index in bounds
+  // Close reader if currently opened index is no longer in displayedEmails
   useEffect(() => {
     if (selectedIndex >= displayedEmails.length) {
-      setSelectedIndex(Math.max(0, displayedEmails.length - 1));
+      setSelectedIndex(-1);
     }
   }, [displayedEmails.length, selectedIndex]);
 
-  const currentSelectedEmail = displayedEmails[selectedIndex] || null;
+  const currentSelectedEmail =
+    selectedIndex >= 0 ? displayedEmails[selectedIndex] || null : null;
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -1021,6 +1036,11 @@ export default function App() {
             setIsShortcutsOpen(false);
             return;
           }
+          if (currentSelectedEmail) {
+            setSelectedIndex(-1);
+            setDetailEmail(null);
+            return;
+          }
           if (searchQuery) {
             setSearchQuery('');
             return;
@@ -1032,10 +1052,14 @@ export default function App() {
           setTimeout(() => inboxListRef.current?.focusSearch(), 50);
           return;
         case 'select_next':
+          if (displayedEmails.length === 0) return;
           e.preventDefault();
-          setSelectedIndex((prev) => Math.min(displayedEmails.length - 1, prev + 1));
+          setSelectedIndex((prev) =>
+            prev < 0 ? 0 : Math.min(displayedEmails.length - 1, prev + 1)
+          );
           return;
         case 'select_prev':
+          if (displayedEmails.length === 0 || selectedIndex < 0) return;
           e.preventDefault();
           setSelectedIndex((prev) => Math.max(0, prev - 1));
           return;
@@ -1159,7 +1183,6 @@ export default function App() {
           mode={mode}
           onToggleMode={handleToggleMode}
           minutesSaved={digest.minutesSaved}
-          onOpenShortcuts={() => setIsShortcutsOpen(true)}
           onRunAiSort={handleRunAiSort}
           onComposeNew={() => setIsComposeOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
@@ -1215,28 +1238,36 @@ export default function App() {
                 onSignIn={handleSignIn}
                 onBulkCleanJunk={() => handleTabChange('cleanup')}
                 junkCount={newsletterCount + spamCount}
+                density={settings.listDensity || 'comfortable'}
+                isReaderOpen={Boolean(currentSelectedEmail)}
               />
 
-              {/* Column 3: Reader & AI Draft Panel */}
-              <div className="hidden md:flex flex-1 min-w-0 overflow-hidden bg-white">
-                <EmailReaderPanel
-                  email={currentSelectedEmail}
-                  senderStats={
-                    currentSelectedEmail
-                      ? getSenderStatsForEmail(emails, currentSelectedEmail, '30d')
-                      : null
-                  }
-                  onArchive={handleSingleArchive}
-                  onTrash={(id) => requestTrashEmails([id])}
-                  onRestore={handleRestoreFromTrash}
-                  onToggleUnread={handleToggleUnread}
-                  onUnsubscribeSender={(group) => requestUnsubscribeSender(group, '30d')}
-                  onMarkSenderSpam={(group) => requestMarkSenderSpam(group, '30d')}
-                  onSendReply={requestSendReply}
-                  onSaveDraft={handleSaveDraft}
-                  showToast={showToast}
-                />
-              </div>
+              {/* Column 3: Reader & AI Draft Panel — opens only when an email is clicked */}
+              {currentSelectedEmail && (
+                <div className="hidden md:flex flex-1 min-w-0 overflow-hidden bg-white">
+                  <EmailReaderPanel
+                    email={currentSelectedEmail}
+                    senderStats={getSenderStatsForEmail(
+                      emails,
+                      currentSelectedEmail,
+                      '30d'
+                    )}
+                    onClose={() => {
+                      setSelectedIndex(-1);
+                      setDetailEmail(null);
+                    }}
+                    onArchive={handleSingleArchive}
+                    onTrash={(id) => requestTrashEmails([id])}
+                    onRestore={handleRestoreFromTrash}
+                    onToggleUnread={handleToggleUnread}
+                    onUnsubscribeSender={(group) => requestUnsubscribeSender(group, '30d')}
+                    onMarkSenderSpam={(group) => requestMarkSenderSpam(group, '30d')}
+                    onSendReply={requestSendReply}
+                    onSaveDraft={handleSaveDraft}
+                    showToast={showToast}
+                  />
+                </div>
+              )}
             </>
           )}
 
