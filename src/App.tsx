@@ -1228,6 +1228,7 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={handleTabChange}
         onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+        onComposeNew={() => setIsComposeOpen(true)}
       />
 
       {/* Non-blocking Auth Notice Banner */}
@@ -1507,7 +1508,7 @@ export default function App() {
           onClick={() => setIsComposeOpen(true)}
           aria-label="Nouveau message"
           title="Nouveau message"
-          className="md:hidden fixed bottom-5 right-5 z-30 inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/25 transition-all"
+          className="md:hidden fixed bottom-5 right-5 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 transition-all"
         >
           <PenSquare className="h-5 w-5" />
         </button>

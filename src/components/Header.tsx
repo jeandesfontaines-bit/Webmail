@@ -14,6 +14,7 @@ import {
   Keyboard,
   ExternalLink,
   Menu,
+  PenSquare,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -29,6 +30,7 @@ interface HeaderProps {
   activeTab: SidebarTab;
   onTabChange: (tab: SidebarTab) => void;
   onOpenMobileMenu: () => void;
+  onComposeNew: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -44,6 +46,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   onOpenMobileMenu,
+  onComposeNew,
 }) => {
   const isInboxActive =
     activeTab === 'inbox' ||
@@ -72,8 +75,18 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </div>
 
-        {/* Right Action Bar: PWA Install + Ghost utility icon controls + Account */}
+        {/* Right Action Bar: Mobile Compose + PWA Install + Ghost utility icon controls + Account */}
         <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onComposeNew}
+            className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors shrink-0"
+            title="Nouveau message"
+            aria-label="Écrire un nouveau message"
+          >
+            <PenSquare className="h-4 w-4" />
+          </button>
+
           <PWAInstallButton />
 
           <button

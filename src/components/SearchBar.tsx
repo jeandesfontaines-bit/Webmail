@@ -51,7 +51,7 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
               </button>
             </>
           ) : (
-            <kbd className="hidden sm:inline-flex items-center justify-center rounded border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-sans font-medium text-neutral-400">
+            <kbd className="hidden sm:inline-flex items-center justify-center rounded border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-mono font-medium text-neutral-400">
               /
             </kbd>
           )}
