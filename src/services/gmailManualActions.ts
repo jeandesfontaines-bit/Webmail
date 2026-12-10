@@ -59,14 +59,28 @@ function isAuthExpirationError(err: unknown): boolean {
   const msg = (
     err instanceof Error ? err.message : typeof err === 'string' ? err : ''
   ).toLowerCase();
+
+  // Never classify Gmail 403 quota / rate-limit errors as session expiration
+  if (
+    msg.includes('ratelimit') ||
+    msg.includes('rate limit') ||
+    msg.includes('quota') ||
+    msg.includes('dailylimit') ||
+    msg.includes('too many requests')
+  ) {
+    return false;
+  }
+
   return (
-    msg.includes('401') ||
-    msg.includes('403') ||
+    /\b401\b/.test(msg) ||
     msg.includes('unauthenticated') ||
     msg.includes('invalid credentials') ||
-    msg.includes('token') ||
-    msg.includes('expired') ||
-    msg.includes('auth')
+    msg.includes('invalid authentication credentials') ||
+    msg.includes('invalid_token') ||
+    msg.includes('token expired') ||
+    msg.includes('expired token') ||
+    msg.includes('autherror') ||
+    msg.includes('insufficient authentication scopes')
   );
 }
 

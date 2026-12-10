@@ -431,3 +431,24 @@ test('restore from Trash count rollback restores exact trashTotal, inboxTotal, a
   assert.equal(rolledBackRead?.inboxUnread, initialCounts.inboxUnread);
 });
 
+test('manual trash does NOT misclassify Gmail 403 rateLimitExceeded or quota error as expired session', async () => {
+  const result = await executeManualTrashEmails(
+    [{ id: 'msg-quota', status: 'inbox' }],
+    {
+      accessToken: 'valid-token',
+      isLiveGmail: true,
+      dryRunMode: false,
+    },
+    {
+      trashMessage: async () => {
+        throw new Error('403 Forbidden: userRateLimitExceeded (Mail service quota)');
+      },
+    }
+  );
+
+  assert.equal(result.syncedWithGmail, false);
+  assert.equal(result.simulated, false);
+  assert.deepEqual(result.failedIds, ['msg-quota']);
+  assert.notEqual(result.errorMessage, EXPIRED_SESSION_ERROR_LABEL);
+  assert.ok(result.errorMessage?.includes('userRateLimitExceeded'));
+});
