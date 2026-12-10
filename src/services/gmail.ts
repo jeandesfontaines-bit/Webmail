@@ -3,9 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { EmailMessage } from '../types';
+import { EmailMessage, GmailLabelCounts } from '../types';
 import { classifyEmail, generateDraftResponse } from './assistant';
 import { buildRawRfc2822Email, resolveUnsubscribeRequest } from './gmailHeaders';
+import {
+  parseGmailLabelCountsResponse,
+  RawGmailLabel,
+  RawGmailProfile,
+} from '../utils/gmailCounts';
 
 export interface ReplyThreadingHeaders {
   inReplyTo?: string;
@@ -340,6 +345,52 @@ export async function fetchGmailInbox(
 ): Promise<EmailMessage[]> {
   const page = await fetchGmailInboxPage(accessToken, maxResults, searchQuery);
   return page.messages;
+}
+
+/**
+ * Fetches authoritative Gmail mailbox & system label counts via:
+ * - users.getProfile (messagesTotal, threadsTotal)
+ * - users.labels.get for INBOX, TRASH, DRAFT, SENT, SPAM
+ */
+export async function fetchGmailLabelCounts(
+  accessToken: string
+): Promise<GmailLabelCounts | null> {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: 'application/json',
+  };
+
+  const fetchJson = async <T>(url: string): Promise<T | null> => {
+    try {
+      const res = await fetch(url, { headers });
+      if (!res.ok) return null;
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  };
+
+  const base = 'https://gmail.googleapis.com/gmail/v1/users/me';
+  const [profile, inbox, trash, draft, sent, spam] = await Promise.all([
+    fetchJson<RawGmailProfile>(`${base}/profile`),
+    fetchJson<RawGmailLabel>(`${base}/labels/INBOX`),
+    fetchJson<RawGmailLabel>(`${base}/labels/TRASH`),
+    fetchJson<RawGmailLabel>(`${base}/labels/DRAFT`),
+    fetchJson<RawGmailLabel>(`${base}/labels/SENT`),
+    fetchJson<RawGmailLabel>(`${base}/labels/SPAM`),
+  ]);
+
+  if (!profile && !inbox && !trash && !draft && !sent && !spam) {
+    return null;
+  }
+
+  return parseGmailLabelCountsResponse(profile, {
+    INBOX: inbox,
+    TRASH: trash,
+    DRAFT: draft,
+    SENT: sent,
+    SPAM: spam,
+  });
 }
 
 /**

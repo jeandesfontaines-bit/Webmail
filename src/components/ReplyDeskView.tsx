@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { EmailMessage } from '../types';
 import { generateDraftResponse } from '../services/assistant';
 import { generateAiDraftResponse } from '../services/aiDraft';
-import { getSenderAvatarStyle } from '../utils/emailVisuals';
+import { getSenderInitials } from '../utils/emailVisuals';
 import {
   Send,
   FileText,
@@ -120,22 +120,22 @@ export const ReplyDeskView: React.FC<ReplyDeskViewProps> = ({
     );
   }
 
-  const avatar = getSenderAvatarStyle(activeEmail.senderName, activeEmail.senderEmail);
+  const initials = getSenderInitials(activeEmail.senderName, activeEmail.senderEmail);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full">
       {/* Queue Navigation Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+        <div className="flex items-center gap-3">
           <span className="text-[13px] font-semibold text-neutral-700">
             File de réponses
           </span>
-          <span className="text-xs font-semibold tabular-nums rounded-md bg-blue-600/10 text-blue-700 px-2 py-0.5">
+          <span className="text-xs font-medium tabular-nums text-neutral-500">
             {selectedIndex + 1} / {replyQueue.length}
           </span>
           {activeEmail.priority === 'urgent' && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
-              <AlertCircle className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
+              <AlertCircle className="h-3.5 w-3.5 text-neutral-500" />
               Urgent
             </span>
           )}
@@ -165,137 +165,135 @@ export const ReplyDeskView: React.FC<ReplyDeskViewProps> = ({
         </div>
       </div>
 
-      {/* Main Review Pane: Split Context & Assistant Draft */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left Column: Received Message Context */}
-        <div className="lg:col-span-6 rounded-2xl border border-neutral-200 bg-white p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-4">
-              <div className="flex items-start gap-3 min-w-0">
-                <div
-                  aria-hidden="true"
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
-                >
-                  {avatar.initials}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-semibold text-[15px] text-neutral-900 leading-snug">
-                    {activeEmail.subject}
-                  </h3>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-neutral-500">
-                    <span className="font-semibold text-neutral-800">{activeEmail.senderName}</span>
-                    <span className="truncate">&lt;{activeEmail.senderEmail}&gt;</span>
-                  </div>
+      {/* Single Full-Width Column: Received Message then Horizontal Reply Section */}
+      <div className="w-full space-y-6">
+        {/* Received Message Context */}
+        <div className="w-full">
+          <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                aria-hidden="true"
+                className="mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-neutral-100 text-[10px] font-semibold text-neutral-600"
+              >
+                {initials}
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-bold text-base text-neutral-900 leading-snug">
+                  {activeEmail.subject}
+                </h3>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-neutral-500">
+                  <span className="font-semibold text-neutral-800">{activeEmail.senderName}</span>
+                  <span className="truncate">&lt;{activeEmail.senderEmail}&gt;</span>
                 </div>
               </div>
-              <span className="text-xs tabular-nums text-neutral-500 whitespace-nowrap">
-                {new Date(activeEmail.date).toLocaleDateString('fr-FR', {
-                  day: 'numeric',
-                  month: 'short',
-                })}
-              </span>
             </div>
-
-            {activeEmail.actionReason && (
-              <div className="mt-4 flex items-center gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900 border border-amber-200">
-                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
-                <span>{activeEmail.actionReason}</span>
-              </div>
-            )}
-
-            <div className="mt-4 whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-relaxed max-h-80 overflow-y-auto pr-1">
-              {activeEmail.body}
-            </div>
+            <span className="text-xs tabular-nums text-neutral-500 whitespace-nowrap">
+              {new Date(activeEmail.date).toLocaleDateString('fr-FR', {
+                day: 'numeric',
+                month: 'short',
+              })}
+            </span>
           </div>
 
-          <div className="mt-6 pt-3.5 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
+          {activeEmail.actionReason && (
+            <div className="mt-3 flex items-center gap-2 text-xs text-neutral-500 border-b border-neutral-100 pb-3">
+              <Sparkles className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+              <span>{activeEmail.actionReason}</span>
+            </div>
+          )}
+
+          <div className="mt-4 whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-[1.68] w-full">
+            {activeEmail.body}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between text-xs text-neutral-500">
             <span className="truncate">Destinataire : {activeEmail.recipientEmail || 'moi'}</span>
             <button
               type="button"
               onClick={() => onSkipReply(activeEmail.id)}
-              className="text-xs font-medium text-neutral-600 hover:text-neutral-900 hover:underline shrink-0 ml-2"
+              className="text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:underline shrink-0 ml-2"
             >
               Passer ce message
             </button>
           </div>
         </div>
 
-        {/* Right Column: Assistant Prepared Draft */}
-        <div className="lg:col-span-6 rounded-2xl border border-neutral-200 bg-white p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-4">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-blue-600" />
-                <span className="text-[13px] font-semibold text-neutral-900">
-                  Brouillon préparé
-                </span>
-                <button
-                  type="button"
-                  onClick={() => triggerAiDraft(tone === 'custom' ? 'concise' : tone)}
-                  disabled={isAiGenerating}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-50 transition-colors"
-                  title="Régénérer le brouillon"
-                  aria-label="Régénérer le brouillon"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isAiGenerating ? 'animate-spin text-blue-600' : ''}`} />
-                </button>
-              </div>
-
-              <div className="flex items-center rounded-lg bg-neutral-100 p-1 text-xs">
-                {(
-                  [
-                    { id: 'concise', label: 'Concis' },
-                    { id: 'friendly', label: 'Chaleureux' },
-                    { id: 'professional', label: 'Formel' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleToneChange(item.id)}
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                      tone === item.id
-                        ? 'bg-white text-neutral-900 font-semibold shadow-xs'
-                        : 'text-neutral-600 hover:text-neutral-900'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-4 relative">
-              <textarea
-                value={draftText}
-                onChange={(e) => {
-                  setDraftText(e.target.value);
-                  setTone('custom');
-                }}
-                disabled={isAiGenerating}
-                rows={9}
-                className={`w-full rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 pr-11 font-sans text-sm text-neutral-900 leading-relaxed focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-600/15 transition-all ${
-                  isAiGenerating ? 'opacity-60 cursor-wait' : ''
-                }`}
-                placeholder={isAiGenerating ? 'Rédaction en cours...' : 'Rédigez ou ajustez la réponse...'}
-                aria-label="Contenu de la réponse"
-              />
+        {/* Full-Width Horizontal Reply Composer */}
+        <div className="pt-5 border-t border-neutral-200 w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 text-neutral-500" />
+              <span className="text-[13px] font-semibold text-neutral-900">
+                Réponse suggérée
+              </span>
               <button
                 type="button"
-                onClick={handleCopyDraft}
-                className="absolute top-3 right-3 rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 transition-colors"
-                title="Copier le texte"
-                aria-label="Copier le texte"
+                onClick={() => triggerAiDraft(tone === 'custom' ? 'concise' : tone)}
+                disabled={isAiGenerating}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-50 transition-colors"
+                title="Régénérer le brouillon"
+                aria-label="Régénérer le brouillon"
               >
-                {copied ? (
-                  <Check className="h-4 w-4 text-emerald-600" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
+                <RefreshCw className={`h-3.5 w-3.5 ${isAiGenerating ? 'animate-spin text-blue-600' : ''}`} />
               </button>
             </div>
 
-            <div className="mt-2 text-xs text-neutral-500">
+            <div className="flex items-center rounded-lg bg-neutral-100 p-0.5 text-xs">
+              {(
+                [
+                  { id: 'concise', label: 'Concis' },
+                  { id: 'friendly', label: 'Chaleureux' },
+                  { id: 'professional', label: 'Formel' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleToneChange(item.id)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    tone === item.id
+                      ? 'bg-white text-neutral-900 font-semibold shadow-xs'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative w-full">
+            <textarea
+              value={draftText}
+              onChange={(e) => {
+                setDraftText(e.target.value);
+                setTone('custom');
+              }}
+              disabled={isAiGenerating}
+              rows={4}
+              className={`w-full rounded-lg border border-neutral-200 bg-neutral-50/70 p-3.5 pr-10 font-sans text-[13.5px] text-neutral-900 leading-relaxed focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-600/15 transition-all ${
+                isAiGenerating ? 'opacity-60 cursor-wait' : ''
+              }`}
+              placeholder={isAiGenerating ? 'Rédaction en cours...' : 'Rédigez ou ajustez la réponse...'}
+              aria-label="Contenu de la réponse"
+            />
+            <button
+              type="button"
+              onClick={handleCopyDraft}
+              className="absolute top-2.5 right-2.5 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 transition-colors"
+              title="Copier le texte"
+              aria-label="Copier le texte"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs text-neutral-500">
               {isAiGenerating
                 ? 'Génération contextuelle en cours...'
                 : tone === 'custom'
@@ -303,27 +301,27 @@ export const ReplyDeskView: React.FC<ReplyDeskViewProps> = ({
                 : isAiDraft
                 ? `Rédigé par Gemini · ton ${tone}`
                 : `Modèle local · ton ${tone}`}
+            </span>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveToDrafts}
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+              >
+                <FileText className="h-3.5 w-3.5 text-neutral-500" />
+                Enregistrer brouillon
+              </button>
+
+              <button
+                type="button"
+                onClick={handleApproveSend}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-[13px] font-semibold text-white shadow-xs transition-colors"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Envoyer
+              </button>
             </div>
-          </div>
-
-          <div className="mt-6 pt-4 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={handleSaveToDrafts}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
-            >
-              <FileText className="h-4 w-4 text-neutral-500" />
-              Enregistrer brouillon
-            </button>
-
-            <button
-              type="button"
-              onClick={handleApproveSend}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors"
-            >
-              <Send className="h-4 w-4" />
-              Envoyer
-            </button>
           </div>
         </div>
       </div>

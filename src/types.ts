@@ -133,3 +133,15 @@ export interface ComposeMessagePayload {
   body: string;
 }
 
+export interface GmailLabelCounts {
+  profileMessagesTotal: number;
+  profileThreadsTotal: number;
+  inboxTotal: number;
+  inboxUnread: number;
+  trashTotal: number;
+  draftTotal: number;
+  sentTotal: number;
+  spamTotal: number;
+}
+
+

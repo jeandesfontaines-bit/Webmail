@@ -25,6 +25,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { AiSortStatus, AssistantMode } from '../types';
+import { formatFrenchCount } from '../utils/gmailCounts';
 
 export type SidebarTab =
   | 'inbox'
@@ -47,12 +48,11 @@ interface SidebarProps {
   trashCount: number;
   urgentCount: number;
   totalActiveCount: number;
-  spamCount: number;
-  newsletterCount: number;
-  assuraCount: number;
-  yuhCount: number;
-  icloudCount: number;
-  infoCount: number;
+  assuraCount: number | null;
+  yuhCount: number | null;
+  icloudCount: number | null;
+  infoCount: number | null;
+  pubsAndSpamsCount: number | null;
   mode: AssistantMode;
   onToggleMode: (newMode: AssistantMode) => void;
   minutesSaved?: number;
@@ -78,12 +78,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   trashCount,
   urgentCount,
   totalActiveCount,
-  spamCount,
-  newsletterCount,
   assuraCount,
   yuhCount,
   icloudCount,
   infoCount,
+  pubsAndSpamsCount,
   mode,
   onToggleMode,
   minutesSaved = 0,
@@ -116,10 +115,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         : 'text-neutral-700 font-medium hover:bg-neutral-200/60 hover:text-neutral-900'
     }`;
 
+  const renderCategoryCount = (count: number | null) => {
+    if (count === null) {
+      return (
+        <span
+          className="text-xs tabular-nums text-neutral-400 shrink-0"
+          title="Lancez « Trier par IA » pour compter cette catégorie"
+        >
+          –
+        </span>
+      );
+    }
+    if (count <= 0) return null;
+    return (
+      <span className="text-xs tabular-nums text-neutral-500 shrink-0">
+        {formatFrenchCount(count)}
+      </span>
+    );
+  };
+
   const sidebarContent = (
-    <div className="flex flex-col h-full justify-between select-none">
+    <div className="flex flex-col h-full justify-between select-none bg-neutral-50">
       {/* Top Section */}
-      <div className="space-y-3.5 overflow-y-auto pr-0.5">
+      <div className="space-y-4 overflow-y-auto pr-0.5">
         {/* Primary CTA + Secondary AI Sort */}
         <div className="space-y-1.5">
           <button
@@ -202,10 +220,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation Groups */}
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           {/* Boîte de réception */}
-          <div>
-            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
+          <div className="space-y-1">
+            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
               Boîte de réception
             </div>
             <nav aria-label="Boîte de réception" className="space-y-0.5">
@@ -226,12 +244,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   {unreadCount > 0 && (
-                    <span className="inline-flex min-w-[20px] items-center justify-center rounded-md bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
-                      {unreadCount}
+                    <span
+                      className="text-xs font-semibold tabular-nums text-blue-600"
+                      title={`${formatFrenchCount(unreadCount)} non lus`}
+                    >
+                      {formatFrenchCount(unreadCount)}
                     </span>
                   )}
                   <span className="text-xs tabular-nums text-neutral-400">
-                    {totalActiveCount}
+                    {formatFrenchCount(totalActiveCount)}
                   </span>
                 </span>
               </button>
@@ -246,13 +267,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={`h-4 w-4 shrink-0 ${
                       activeTab === 'inbox' && categoryFilter === 'urgent'
                         ? 'text-blue-600'
-                        : 'text-rose-600'
+                        : 'text-neutral-500'
                     }`}
                   />
                   <span className="truncate">Prioritaires</span>
                 </span>
                 {urgentCount > 0 && (
-                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-rose-700 shrink-0">
+                  <span className="text-xs font-semibold tabular-nums text-neutral-600 shrink-0">
                     {urgentCount}
                   </span>
                 )}
@@ -266,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Sparkles
                     className={`h-4 w-4 shrink-0 ${
-                      activeTab === 'digest' ? 'text-blue-600' : 'text-amber-600'
+                      activeTab === 'digest' ? 'text-blue-600' : 'text-neutral-500'
                     }`}
                   />
                   <span className="truncate">Briefing du matin</span>
@@ -292,7 +313,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">Réponses Express</span>
                 </span>
                 {replyDeskCount > 0 && (
-                  <span className="text-xs font-semibold tabular-nums text-neutral-600 shrink-0">
+                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
                     {replyDeskCount}
                   </span>
                 )}
@@ -301,8 +322,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Catégories */}
-          <div>
-            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
+          <div className="space-y-1">
+            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
               Catégories
             </div>
             <nav aria-label="Catégories" className="space-y-0.5">
@@ -312,14 +333,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={navItemClass(activeTab === 'inbox' && categoryFilter === 'assura')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Building2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <Building2
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'assura'
+                        ? 'text-blue-600'
+                        : 'text-neutral-500'
+                    }`}
+                  />
                   <span className="truncate">Assura</span>
                 </span>
-                {assuraCount > 0 && (
-                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {assuraCount}
-                  </span>
-                )}
+                {renderCategoryCount(assuraCount)}
               </button>
 
               <button
@@ -328,14 +351,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={navItemClass(activeTab === 'inbox' && categoryFilter === 'yuh')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <CreditCard className="h-4 w-4 shrink-0 text-violet-600" />
+                  <CreditCard
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'yuh'
+                        ? 'text-blue-600'
+                        : 'text-neutral-500'
+                    }`}
+                  />
                   <span className="truncate">Yuh</span>
                 </span>
-                {yuhCount > 0 && (
-                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {yuhCount}
-                  </span>
-                )}
+                {renderCategoryCount(yuhCount)}
               </button>
 
               <button
@@ -344,14 +369,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={navItemClass(activeTab === 'inbox' && categoryFilter === 'icloud')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Cloud className="h-4 w-4 shrink-0 text-sky-600" />
+                  <Cloud
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'icloud'
+                        ? 'text-blue-600'
+                        : 'text-neutral-500'
+                    }`}
+                  />
                   <span className="truncate">iCloud</span>
                 </span>
-                {icloudCount > 0 && (
-                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {icloudCount}
-                  </span>
-                )}
+                {renderCategoryCount(icloudCount)}
               </button>
 
               <button
@@ -360,14 +387,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={navItemClass(activeTab === 'inbox' && categoryFilter === 'info')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <FileText className="h-4 w-4 shrink-0 text-cyan-600" />
+                  <FileText
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'inbox' && categoryFilter === 'info'
+                        ? 'text-blue-600'
+                        : 'text-neutral-500'
+                    }`}
+                  />
                   <span className="truncate">Info & Reçus</span>
                 </span>
-                {infoCount > 0 && (
-                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {infoCount}
-                  </span>
-                )}
+                {renderCategoryCount(infoCount)}
               </button>
 
               <button
@@ -376,21 +405,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={navItemClass(activeTab === 'cleanup')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-orange-600" />
+                  <ShieldAlert
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'cleanup' ? 'text-blue-600' : 'text-neutral-500'
+                    }`}
+                  />
                   <span className="truncate">Pubs & Spams</span>
                 </span>
-                {spamCount + newsletterCount > 0 && (
-                  <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {spamCount + newsletterCount}
-                  </span>
-                )}
+                {renderCategoryCount(pubsAndSpamsCount)}
               </button>
             </nav>
           </div>
 
           {/* Dossiers */}
-          <div>
-            <div className="px-2.5 pb-1 text-xs font-semibold text-neutral-500">
+          <div className="space-y-1">
+            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
               Dossiers
             </div>
             <nav aria-label="Dossiers" className="space-y-0.5">
@@ -409,7 +438,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 {draftsFolderCount > 0 && (
                   <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {draftsFolderCount}
+                    {formatFrenchCount(draftsFolderCount)}
                   </span>
                 )}
               </button>
@@ -429,7 +458,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 {sentCount > 0 && (
                   <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {sentCount}
+                    {formatFrenchCount(sentCount)}
                   </span>
                 )}
               </button>
@@ -449,7 +478,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 {trashCount > 0 && (
                   <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-                    {trashCount}
+                    {formatFrenchCount(trashCount)}
                   </span>
                 )}
               </button>
@@ -458,13 +487,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Bottom Footer */}
-      <div className="pt-2.5 mt-2 border-t border-neutral-200 space-y-2">
+      {/* Bottom Footer: Uniform bg-neutral-50 surface */}
+      <div className="pt-3 mt-2 border-t border-neutral-200 space-y-2 bg-neutral-50">
         {/* Assistant Mode Segmented Toggle (Suggestion / Actif) */}
         <div
           role="group"
           aria-label="Mode de l'assistant"
-          className="grid grid-cols-2 rounded-lg border border-neutral-200 bg-neutral-100/80 p-0.5 text-xs"
+          className="grid grid-cols-2 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 text-xs"
         >
           <button
             type="button"
@@ -472,8 +501,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onToggleMode('suggest')}
             className={`rounded-md py-1 font-medium transition-colors ${
               mode === 'suggest'
-                ? 'bg-white text-neutral-900 font-semibold shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900'
+                ? 'bg-white text-neutral-900 font-semibold shadow-2xs'
+                : 'text-neutral-500 hover:text-neutral-900'
             }`}
           >
             Suggestion
@@ -484,8 +513,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onToggleMode('act')}
             className={`rounded-md py-1 font-medium transition-colors ${
               mode === 'act'
-                ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900'
+                ? 'bg-blue-600 text-white font-semibold'
+                : 'text-neutral-500 hover:text-neutral-900'
             }`}
           >
             Actif
@@ -514,7 +543,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="w-[244px] shrink-0 border-r border-neutral-200 bg-neutral-50 flex-col justify-between py-3 px-3 hidden md:flex">
+      <aside className="w-[220px] shrink-0 border-r border-neutral-200 bg-neutral-50 flex-col justify-between py-4 px-3 hidden md:flex">
         {sidebarContent}
       </aside>
 

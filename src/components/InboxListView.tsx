@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useImperativeHandle, forwardRef } from 'react';
+import React, { useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { EmailMessage, ListDensity } from '../types';
 import { SearchBar } from './SearchBar';
 import { SortDropdown } from './SortDropdown';
@@ -11,10 +11,13 @@ import { SortOption } from '../services/emailSearchSort';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { SidebarTab } from './Sidebar';
 import {
-  getSenderAvatarStyle,
   getRowBadges,
   getCleanPreviewText,
 } from '../utils/emailVisuals';
+import {
+  formatListCountLabel,
+  shouldTriggerInfiniteLoad,
+} from '../utils/gmailCounts';
 import {
   Inbox,
   Search,
@@ -24,6 +27,7 @@ import {
   Trash2,
   Loader2,
   Paperclip,
+  Tag,
 } from 'lucide-react';
 
 interface InboxListViewProps {
@@ -47,6 +51,7 @@ interface InboxListViewProps {
   junkCount?: number;
   density?: ListDensity;
   isReaderOpen?: boolean;
+  gmailMessagesTotal?: number | null;
   hasMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
@@ -104,6 +109,7 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       junkCount = 0,
       density = 'comfortable',
       isReaderOpen = false,
+      gmailMessagesTotal = null,
       hasMore = false,
       isLoadingMore = false,
       onLoadMore,
@@ -111,6 +117,9 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
     ref
   ) => {
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const listContainerRef = useRef<HTMLUListElement>(null);
+    const sentinelRef = useRef<HTMLLIElement>(null);
+    const triggeredForCountRef = useRef<number | null>(null);
 
     useImperativeHandle(ref, () => ({
       focusSearch: () => {
@@ -119,14 +128,92 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       },
     }));
 
+    const canAutoLoadMore = Boolean(
+      hasMore &&
+        onLoadMore &&
+        activeTab === 'inbox' &&
+        categoryFilter === 'all' &&
+        !searchQuery &&
+        emails.length > 0
+    );
+
+    // Reset per-page trigger lock whenever loading finishes or list length advances
+    useEffect(() => {
+      if (!isLoadingMore) {
+        triggeredForCountRef.current = null;
+      }
+    }, [isLoadingMore, emails.length]);
+
+    const triggerLoadMoreIfEligible = useCallback(() => {
+      if (!canAutoLoadMore || isLoadingMore || !onLoadMore) return;
+      if (triggeredForCountRef.current === emails.length) return;
+      triggeredForCountRef.current = emails.length;
+      onLoadMore();
+    }, [canAutoLoadMore, isLoadingMore, onLoadMore, emails.length]);
+
+    // IntersectionObserver on bottom sentinel (rootMargin 300px before bottom)
+    useEffect(() => {
+      if (!canAutoLoadMore || isLoadingMore) return;
+      const rootEl = listContainerRef.current;
+      const sentinelEl = sentinelRef.current;
+      if (!rootEl || !sentinelEl || typeof IntersectionObserver === 'undefined') {
+        return;
+      }
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            triggerLoadMoreIfEligible();
+          }
+        },
+        {
+          root: rootEl,
+          rootMargin: '0px 0px 300px 0px',
+          threshold: 0,
+        }
+      );
+
+      observer.observe(sentinelEl);
+      return () => observer.disconnect();
+    }, [canAutoLoadMore, isLoadingMore, triggerLoadMoreIfEligible, emails.length]);
+
+    // Scroll fallback (~300px before bottom) for rapid scrolling or short viewports
+    const handleListScroll = useCallback(
+      (e: React.UIEvent<HTMLUListElement>) => {
+        if (!canAutoLoadMore || isLoadingMore) return;
+        const el = e.currentTarget;
+        if (
+          shouldTriggerInfiniteLoad({
+            scrollTop: el.scrollTop,
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight,
+            thresholdPx: 300,
+            hasMore: canAutoLoadMore,
+            isLoadingMore,
+          })
+        ) {
+          triggerLoadMoreIfEligible();
+        }
+      },
+      [canAutoLoadMore, isLoadingMore, triggerLoadMoreIfEligible]
+    );
+
     const folderTitle = getFolderTitle(activeTab, categoryFilter);
+    const listCountLabel = formatListCountLabel({
+      displayedCount: emails.length,
+      loadedInboxCount: allActiveCount,
+      gmailMessagesTotal,
+      hasMore: Boolean(hasMore),
+      isUnfilteredAllInbox:
+        activeTab === 'inbox' && categoryFilter === 'all' && !searchQuery,
+    });
 
     return (
       <section
         aria-label={`Liste — ${folderTitle}`}
         className={`flex flex-col h-full bg-white overflow-hidden ${
           isReaderOpen
-            ? 'w-full md:w-[390px] lg:w-[420px] shrink-0 md:border-r md:border-neutral-200'
+            ? 'w-full md:w-[420px] shrink-0 md:border-r md:border-neutral-200'
             : 'flex-1 min-w-0'
         }`}
       >
@@ -136,9 +223,24 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
             <h1 className="text-[15px] font-semibold tracking-tight text-neutral-900 truncate">
               {folderTitle}
             </h1>
-            <span className="text-xs tabular-nums text-neutral-500 shrink-0">
-              {emails.length} message{emails.length > 1 ? 's' : ''}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              {activeTab === 'inbox' &&
+                categoryFilter === 'all' &&
+                junkCount > 0 &&
+                onBulkCleanJunk &&
+                !searchQuery && (
+                  <button
+                    type="button"
+                    onClick={onBulkCleanJunk}
+                    className="text-xs font-medium text-neutral-500 hover:text-neutral-900 transition-colors whitespace-nowrap"
+                  >
+                    Nettoyer ({junkCount})
+                  </button>
+                )}
+              <span className="text-xs tabular-nums text-neutral-500">
+                {listCountLabel}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -157,27 +259,6 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
             </div>
           </div>
         </div>
-
-        {/* Compact junk cleanup strip (only in inbox) */}
-        {activeTab === 'inbox' &&
-          categoryFilter === 'all' &&
-          junkCount > 0 &&
-          onBulkCleanJunk &&
-          !searchQuery && (
-            <div className="h-10 px-4 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between gap-2 text-[13px] shrink-0">
-              <span className="text-neutral-600 truncate">
-                {junkCount} publicité{junkCount > 1 ? 's' : ''} ou spam détecté
-                {junkCount > 1 ? 's' : ''}
-              </span>
-              <button
-                type="button"
-                onClick={onBulkCleanJunk}
-                className="text-blue-600 hover:text-blue-700 font-semibold hover:underline shrink-0 whitespace-nowrap"
-              >
-                Nettoyer ({junkCount})
-              </button>
-            </div>
-          )}
 
         {/* Email Rows or Empty State */}
         {emails.length === 0 ? (
@@ -236,13 +317,14 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
           </div>
         ) : (
           <ul
+            ref={listContainerRef}
+            onScroll={handleListScroll}
             className="divide-y divide-neutral-200/80 overflow-y-auto flex-1"
             aria-label="Liste des e-mails"
           >
             {emails.map((email, index) => {
               const isSelected = index === selectedIndex;
               const previewText = getCleanPreviewText(email);
-              const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
               const badges = getRowBadges(email);
               const displaySender =
                 activeTab === 'sent' || activeTab === 'drafts'
@@ -260,12 +342,12 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                       onSelectEmail(email);
                     }}
                     aria-current={isSelected ? 'true' : undefined}
-                    className={`group relative w-full text-left flex items-start transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
-                      isCompact ? 'gap-2.5 px-3.5 py-2' : 'gap-3 px-4 py-3.5'
+                    className={`group relative w-full text-left flex items-start transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 px-4 ${
+                      isCompact ? 'py-2' : 'py-3'
                     } ${
                       isSelected
                         ? 'bg-blue-600/[0.08]'
-                        : 'bg-white hover:bg-neutral-100/80'
+                        : 'bg-white hover:bg-neutral-50'
                     }`}
                   >
                     {/* 3px vertical accent selection bar */}
@@ -276,19 +358,9 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                       />
                     )}
 
-                    {/* Deterministic colored avatar */}
-                    <div
-                      aria-hidden="true"
-                      className={`mt-0.5 flex shrink-0 items-center justify-center rounded-full font-semibold ring-1 ${
-                        isCompact ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
-                      } ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
-                    >
-                      {avatar.initials}
-                    </div>
-
-                    {/* Email metadata & content */}
+                    {/* Email metadata & content (full width without avatar noise) */}
                     <div className="flex-1 min-w-0">
-                      {/* Row 1: Unread 8px accent dot + Sender + (inline primary badge in compact) + Date */}
+                      {/* Row 1: Unread dot + Sender + inline neutral category in compact + Attachment + Date */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {!email.isRead && (
@@ -307,10 +379,9 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                             {displaySender}
                           </span>
                           {isCompact && badges[0] && (
-                            <span
-                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none shrink-0 ${badges[0].bgClass} ${badges[0].textClass} ${badges[0].borderClass}`}
-                            >
-                              {badges[0].label}
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 shrink-0">
+                              <span>·</span>
+                              <span>{badges[0].label}</span>
                             </span>
                           )}
                         </div>
@@ -366,27 +437,24 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
                           </div>
 
                           {/* Comfortable Row 3: Snippet */}
-                          <p className="mt-0.5 truncate text-[13px] text-neutral-500 leading-snug">
+                          <p className="mt-0.5 truncate text-[12.5px] text-neutral-500 leading-snug">
                             {previewText || '(Message sans aperçu)'}
                           </p>
 
-                          {/* Comfortable Row 4: Colored Priority & Category Badges */}
+                          {/* Comfortable Row 4: Discreet neutral text + single icon labels (no colored boxes/borders) */}
                           {badges.length > 0 && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-3">
                               {badges.map((badge) => (
                                 <span
                                   key={badge.label}
-                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-none ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 leading-none"
                                 >
                                   {badge.kind === 'urgent' ? (
-                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <AlertCircle className="h-3 w-3 shrink-0 text-neutral-500" />
                                   ) : badge.kind === 'action' ? (
-                                    <Reply className="h-3 w-3 shrink-0" />
+                                    <Reply className="h-3 w-3 shrink-0 text-neutral-500" />
                                   ) : (
-                                    <span
-                                      aria-hidden="true"
-                                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
-                                    />
+                                    <Tag className="h-3 w-3 shrink-0 text-neutral-400" />
                                   )}
                                   <span>{badge.label}</span>
                                 </span>
@@ -401,25 +469,35 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
               );
             })}
 
-            {hasMore && onLoadMore && activeTab === 'inbox' && (
-              <li className="p-3 bg-neutral-50/70">
-                <button
-                  type="button"
-                  onClick={onLoadMore}
-                  disabled={isLoadingMore}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 px-4 py-2.5 text-[13px] font-semibold text-neutral-700 transition-colors disabled:opacity-60"
-                >
-                  {isLoadingMore && (
-                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  )}
-                  <span>
-                    {isLoadingMore
-                      ? 'Chargement de messages supplémentaires...'
-                      : 'Charger plus de messages'}
-                  </span>
-                </button>
+            {canAutoLoadMore && (
+              <li
+                ref={sentinelRef}
+                role={isLoadingMore ? 'status' : undefined}
+                aria-live={isLoadingMore ? 'polite' : undefined}
+                className="border-t-0"
+              >
+                {isLoadingMore ? (
+                  <div className="py-3.5 flex items-center justify-center gap-2 text-xs text-neutral-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-neutral-400" />
+                    <span>Chargement...</span>
+                  </div>
+                ) : (
+                  <div aria-hidden="true" className="h-2" />
+                )}
               </li>
             )}
+
+            {activeTab === 'inbox' &&
+              categoryFilter === 'all' &&
+              !hasMore &&
+              !isLoadingMore &&
+              isAuthenticated &&
+              emails.length > 0 &&
+              !searchQuery && (
+                <li className="py-4 text-center text-xs text-neutral-400 select-none">
+                  Fin des messages
+                </li>
+              )}
           </ul>
         )}
       </section>

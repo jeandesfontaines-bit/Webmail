@@ -6,9 +6,9 @@
 import React, { useEffect, useState } from 'react';
 import { EmailMessage, EmailAttachment } from '../types';
 import { AttachmentList } from './AttachmentList';
-import { getSenderAvatarStyle, getRowBadges } from '../utils/emailVisuals';
+import { getSenderInitials, getRowBadges } from '../utils/emailVisuals';
 import { isHtmlEmail, buildSafeSrcDoc, countRemoteImages } from '../utils/emailHtml';
-import { X, Trash2, Archive, Reply, AlertCircle, ImageOff } from 'lucide-react';
+import { X, Trash2, Archive, Reply, AlertCircle, ImageOff, Tag } from 'lucide-react';
 
 interface EmailDetailModalProps {
   email: EmailMessage | null;
@@ -59,7 +59,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
 
   if (!isOpen || !email) return null;
 
-  const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
+  const initials = getSenderInitials(email.senderName, email.senderEmail);
   const badges = getRowBadges(email);
 
   return (
@@ -75,20 +75,22 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-start justify-between border-b border-neutral-200 px-5 py-4 bg-neutral-50">
+        <div className="flex items-start justify-between border-b border-neutral-200 px-5 py-4 bg-white">
           <div className="flex-1 pr-4 min-w-0">
             {badges.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+              <div className="flex flex-wrap items-center gap-3 mb-1">
                 {badges.map((badge) => (
                   <span
                     key={badge.label}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500"
                   >
                     {badge.kind === 'urgent' ? (
-                      <AlertCircle className="h-3 w-3" />
+                      <AlertCircle className="h-3 w-3 shrink-0" />
                     ) : badge.kind === 'action' ? (
-                      <Reply className="h-3 w-3" />
-                    ) : null}
+                      <Reply className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <Tag className="h-3 w-3 shrink-0 text-neutral-400" />
+                    )}
                     {badge.label}
                   </span>
                 ))}
@@ -104,7 +106,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors shrink-0"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
             aria-label="Fermer le message"
           >
             <X className="h-4 w-4" />
@@ -112,17 +114,19 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
         </div>
 
         {/* Sender & Date Bar */}
-        <div className="px-5 py-3.5 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[13px]">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-5 py-3 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
               aria-hidden="true"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-neutral-100 text-[10px] font-semibold text-neutral-600"
             >
-              {avatar.initials}
+              {initials}
             </div>
             <div className="min-w-0">
               <div className="font-semibold text-neutral-900 truncate">{email.senderName}</div>
-              <div className="text-xs text-neutral-500 truncate">&lt;{email.senderEmail}&gt;</div>
+              {email.senderEmail && (
+                <div className="text-xs text-neutral-500 truncate">&lt;{email.senderEmail}&gt;</div>
+              )}
             </div>
           </div>
 

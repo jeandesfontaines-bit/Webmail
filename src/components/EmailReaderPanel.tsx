@@ -9,7 +9,7 @@ import { AttachmentList } from './AttachmentList';
 import { generateAiDraftResponse } from '../services/aiDraft';
 import { generateDraftResponse } from '../services/assistant';
 import {
-  getSenderAvatarStyle,
+  getSenderInitials,
   getRowBadges,
   getCategoryBadgeMeta,
 } from '../utils/emailVisuals';
@@ -31,6 +31,7 @@ import {
   MailX,
   ShieldAlert,
   ImageOff,
+  Tag,
   X,
 } from 'lucide-react';
 
@@ -128,72 +129,67 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   if (!email) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-white text-center select-none">
-        <div className="h-12 w-12 rounded-2xl bg-neutral-100 flex items-center justify-center text-neutral-500 mb-3">
-          <Inbox className="h-6 w-6" />
+        <div className="h-11 w-11 rounded-xl bg-neutral-100 flex items-center justify-center text-neutral-500 mb-3">
+          <Inbox className="h-5 w-5" />
         </div>
         <p className="text-sm font-semibold text-neutral-800">
           Sélectionnez un message pour le lire
         </p>
         <p className="text-[13px] text-neutral-500 mt-1 max-w-sm leading-relaxed">
-          Utilisez les flèches du clavier (↑/↓) ou cliquez sur un e-mail dans la liste pour afficher son contenu et préparer une réponse.
+          Utilisez les flèches du clavier (↑/↓) ou cliquez sur un e-mail dans la liste pour afficher son contenu.
         </p>
       </div>
     );
   }
 
-  const avatar = getSenderAvatarStyle(email.senderName, email.senderEmail);
+  const initials = getSenderInitials(email.senderName, email.senderEmail);
   const badges = getRowBadges(email);
   const fallbackCategory = getCategoryBadgeMeta(email.category);
 
   return (
     <article
       aria-label={`Lecture : ${email.subject || '(Sans objet)'}`}
-      className="flex-1 flex flex-col h-full bg-white overflow-y-auto"
+      className="flex-1 min-w-0 w-full flex flex-col h-full bg-white overflow-y-auto"
     >
-      {/* Top Toolbar: Category Badges + Ghost Icon-Only Actions */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-6 lg:px-8 py-3 backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+      {/* Top Sticky Toolbar: Neutral text+icon category cues + clean icon actions */}
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-4 lg:px-6 py-2.5 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           {badges.length > 0 ? (
             badges.map((badge) => (
               <span
                 key={badge.label}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500"
               >
                 {badge.kind === 'urgent' ? (
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
                 ) : badge.kind === 'action' ? (
-                  <Reply className="h-3.5 w-3.5 shrink-0" />
+                  <Reply className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
                 ) : (
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`}
-                  />
+                  <Tag className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
                 )}
                 <span>{badge.label}</span>
               </span>
             ))
           ) : (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${fallbackCategory.bgClass} ${fallbackCategory.textClass} ${fallbackCategory.borderClass}`}
-            >
-              {fallbackCategory.label}
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500">
+              <Tag className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+              <span>{fallbackCategory.label}</span>
             </span>
           )}
 
           {email.status === 'trashed' && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-600">
+            <span className="text-xs font-medium text-neutral-400">
               Dans la corbeille
             </span>
           )}
         </div>
 
-        {/* Ghost icon-only action buttons (no competing bordered boxes) */}
         <div className="flex items-center gap-1 shrink-0">
           {email.status === 'trashed' && onRestore ? (
             <button
               type="button"
               onClick={() => onRestore(email.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-[13px] font-semibold text-white transition-colors"
               title="Restaurer dans la boîte de réception"
             >
               <RotateCcw className="h-4 w-4" />
@@ -205,7 +201,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleUnread(email.id)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
                   title="Marquer comme non lu"
                   aria-label="Marquer comme non lu"
                 >
@@ -216,7 +212,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onArchive(email.id)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
                 title="Archiver (e)"
                 aria-label="Archiver ce message"
               >
@@ -226,7 +222,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onTrash(email.id)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"
                 title="Supprimer (d)"
                 aria-label="Supprimer ce message"
               >
@@ -237,11 +233,11 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
 
           {onClose && (
             <>
-              <div className="h-5 w-px bg-neutral-200 mx-1" />
+              <div className="h-4 w-px bg-neutral-200 mx-1" />
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
                 title="Fermer (Échap)"
                 aria-label="Fermer le panneau de lecture"
               >
@@ -252,30 +248,32 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
         </div>
       </div>
 
-      {/* Balanced Reader Content Container */}
-      <div className="max-w-[780px] w-full mx-auto px-6 lg:px-10 py-6 flex-1 flex flex-col">
+      {/* Single-Column Full-Width Reader Surface (no max-w auto-centering, no nested card box) */}
+      <div className="w-full px-4 lg:px-6 py-5 flex-1 flex flex-col">
         {/* Subject */}
-        <h2 className="text-xl font-bold text-neutral-900 tracking-tight leading-snug">
+        <h2 className="text-lg font-bold text-neutral-900 tracking-tight leading-snug">
           {email.subject || '(Sans objet)'}
         </h2>
 
         {/* Sender & Recipient Bar */}
-        <div className="mt-4 flex items-start justify-between gap-4 border-b border-neutral-200 pb-4">
-          <div className="flex items-start gap-3.5 min-w-0">
+        <div className="mt-3 flex items-start justify-between gap-4 border-b border-neutral-200 pb-3.5">
+          <div className="flex items-start gap-2.5 min-w-0">
             <div
               aria-hidden="true"
-              className={`h-10 w-10 rounded-full flex items-center justify-center font-semibold text-[13px] shrink-0 ring-1 ${avatar.bgClass} ${avatar.textClass} ${avatar.ringClass}`}
+              className="mt-0.5 h-[22px] w-[22px] rounded-full bg-neutral-100 text-neutral-600 flex items-center justify-center font-semibold text-[10px] shrink-0"
             >
-              {avatar.initials}
+              {initials}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-sm font-semibold text-neutral-900 truncate">
+                <span className="text-[13.5px] font-semibold text-neutral-900 truncate">
                   {email.senderName || email.senderEmail}
                 </span>
-                <span className="text-[13px] text-neutral-500 truncate">
-                  &lt;{email.senderEmail}&gt;
-                </span>
+                {email.senderEmail && (
+                  <span className="text-xs text-neutral-500 truncate">
+                    &lt;{email.senderEmail}&gt;
+                  </span>
+                )}
               </div>
               <div className="text-xs text-neutral-500 mt-0.5 truncate">
                 À : {email.recipientEmail || 'moi'}
@@ -291,7 +289,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                 year: 'numeric',
               })}
             </div>
-            <div className="text-xs text-neutral-400">
+            <div className="text-[11px] text-neutral-400">
               {new Date(email.date).toLocaleTimeString('fr-FR', {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -300,23 +298,17 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
           </div>
         </div>
 
-        {/* Apple Mail-style Sender Intelligence Bar (for newsletters / spam / mailing lists) */}
+        {/* Sender Intelligence Bar (newsletters / spam / mailing lists) */}
         {senderStats &&
           email.status === 'inbox' &&
           (senderStats.kind === 'newsletter' ||
             senderStats.kind === 'spam' ||
             senderStats.canUnsubscribe) && (
-            <div
-              className={`mt-4 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] ${
-                senderStats.kind === 'spam'
-                  ? 'border-rose-200 bg-rose-50/70 text-rose-950'
-                  : 'border-neutral-200 bg-neutral-50 text-neutral-800'
-              }`}
-            >
+            <div className="mt-3 border-b border-neutral-200 pb-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
               <div className="min-w-0">
-                <p className="font-semibold text-neutral-900">
+                <p className="font-medium text-neutral-800">
                   {senderStats.senderName} —{' '}
-                  <span className="tabular-nums text-blue-700">
+                  <span className="tabular-nums font-semibold text-neutral-900">
                     {senderStats.windowCount} message{senderStats.windowCount > 1 ? 's' : ''}
                   </span>{' '}
                   ces 30 derniers jours
@@ -342,11 +334,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onMarkSenderSpam(senderStats)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      senderStats.kind === 'spam'
-                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                    }`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors"
                   >
                     <ShieldAlert className="h-3.5 w-3.5" />
                     {senderStats.kind === 'spam' ? 'Bloquer spam' : 'Spam'}
@@ -356,37 +344,37 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
             </div>
           )}
 
-        {/* Assistant Action Note */}
+        {/* Discreet Assistant Note */}
         {email.actionReason && (
-          <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-[13px] text-neutral-700 flex items-start gap-2.5">
-            <Sparkles className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+          <div className="mt-3 flex items-start gap-2 text-xs text-neutral-500 border-b border-neutral-100 pb-3">
+            <Sparkles className="h-3.5 w-3.5 text-neutral-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-neutral-900">Analyse Sift : </span>
+              <span className="font-medium text-neutral-700">Analyse Sift : </span>
               <span>{email.actionReason}</span>
             </div>
           </div>
         )}
 
-        {/* Message Body (14px comfortable reading size) */}
-        <div className="mt-6 flex-1 min-h-[200px]">
+        {/* Full-Width Message Body (primary reading area) */}
+        <div className="mt-5 flex-1 min-h-[280px] w-full flex flex-col">
           {email.body && isHtmlEmail(email.body) ? (
             (() => {
               const remoteImageCount = countRemoteImages(email.body);
               return (
-                <div className="space-y-3">
+                <div className="flex-1 flex flex-col space-y-3 w-full">
                   {remoteImageCount > 0 && !showRemoteImages && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-[13px] text-neutral-700">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
                       <div className="flex items-center gap-2 min-w-0">
-                        <ImageOff className="h-4 w-4 text-neutral-500 shrink-0" />
+                        <ImageOff className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
                         <span>
-                          Images distantes bloquées pour protéger votre vie privée (
-                          {remoteImageCount} image{remoteImageCount > 1 ? 's' : ''}).
+                          Images distantes bloquées ({remoteImageCount} image
+                          {remoteImageCount > 1 ? 's' : ''}) pour votre confidentialité.
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowRemoteImages(true)}
-                        className="rounded-lg border border-neutral-200 bg-white hover:bg-neutral-100 px-3 py-1 text-xs font-semibold text-blue-600 transition-colors shrink-0"
+                        className="text-xs font-semibold text-blue-600 hover:underline shrink-0"
                       >
                         Afficher les images
                       </button>
@@ -396,16 +384,16 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                     title={`Contenu de ${email.subject}`}
                     sandbox="allow-popups allow-popups-to-escape-sandbox"
                     srcDoc={buildSafeSrcDoc(email.body, {
-                      padding: '18px 22px',
+                      padding: '4px 0',
                       blockRemoteImages: !showRemoteImages,
                     })}
-                    className="w-full min-h-[340px] rounded-xl border border-neutral-200 bg-white"
+                    className="w-full flex-1 min-h-[420px] border-0 bg-white"
                   />
                 </div>
               );
             })()
           ) : (
-            <div className="whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-[1.65]">
+            <div className="w-full whitespace-pre-wrap font-sans text-sm text-neutral-800 leading-[1.68]">
               {email.body || email.snippet || '(Message vide)'}
             </div>
           )}
@@ -420,22 +408,21 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
           )}
         </div>
 
-        {/* Integrated AI Reply Composer (only for inbox messages) */}
+        {/* Integrated Full-Width Reply Composer (horizontal bottom section, compact so email body dominates) */}
         {canReply && (
-          <div className="mt-8 pt-6 border-t border-neutral-200">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-blue-600" />
-                <span className="text-[13px] font-semibold text-neutral-900">
+          <div className="mt-6 pt-5 border-t border-neutral-200 w-full">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <Reply className="h-3.5 w-3.5 text-neutral-500" />
+                <span className="text-[13px] font-semibold text-neutral-800">
                   Réponse suggérée
                 </span>
               </div>
 
-              {/* Clean segmented tone selector */}
               <div
                 role="group"
                 aria-label="Ton de la réponse"
-                className="flex items-center rounded-lg bg-neutral-100 p-1 text-xs"
+                className="flex items-center rounded-lg bg-neutral-100 p-0.5 text-xs"
               >
                 {(
                   [
@@ -460,16 +447,16 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
               </div>
             </div>
 
-            <div className="relative">
+            <div className="relative w-full">
               <textarea
                 value={draftText}
                 onChange={(e) => {
                   setDraftText(e.target.value);
                   setTone('custom');
                 }}
-                rows={5}
+                rows={3}
                 disabled={isAiGenerating}
-                className={`w-full rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 pr-11 font-sans text-sm text-neutral-900 leading-relaxed focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-600/15 transition-all ${
+                className={`w-full rounded-lg border border-neutral-200 bg-neutral-50/70 p-3 pr-10 font-sans text-[13.5px] text-neutral-900 leading-relaxed focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-600/15 transition-all ${
                   isAiGenerating ? 'opacity-60 cursor-wait' : ''
                 }`}
                 placeholder={
@@ -482,19 +469,19 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
               <button
                 type="button"
                 onClick={handleCopy}
-                className="absolute top-3 right-3 rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 transition-colors"
+                className="absolute top-2.5 right-2.5 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 transition-colors"
                 title="Copier le brouillon"
                 aria-label="Copier le brouillon"
               >
                 {copied ? (
-                  <Check className="h-4 w-4 text-emerald-600" />
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
                 ) : (
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-3.5 w-3.5" />
                 )}
               </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-neutral-500">
                 {isAiGenerating
                   ? 'Génération en cours...'
@@ -505,9 +492,9 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onSaveDraft(email.id, draftText)}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap"
                 >
-                  <FileText className="h-4 w-4 text-neutral-500" />
+                  <FileText className="h-3.5 w-3.5 text-neutral-500" />
                   <span>Enregistrer brouillon</span>
                 </button>
 
@@ -517,9 +504,9 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                     if (!draftText.trim()) return;
                     onSendReply(email.id, draftText);
                   }}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2 text-[13px] font-semibold text-white shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-[13px] font-semibold text-white shadow-xs focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="h-3.5 w-3.5" />
                   <span>Envoyer</span>
                 </button>
               </div>

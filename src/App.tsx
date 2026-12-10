@@ -13,6 +13,7 @@ import {
   AppSettings,
   AiSortStatus,
   ComposeMessagePayload,
+  GmailLabelCounts,
 } from './types';
 import {
   generateMorningDigest,
@@ -27,6 +28,7 @@ import {
 import { ClassifiedAuthError } from './services/authError';
 import {
   fetchGmailInboxPage,
+  fetchGmailLabelCounts,
   fetchGmailAttachment,
   trashGmailMessage,
   untrashGmailMessage,
@@ -36,6 +38,11 @@ import {
   executeListUnsubscribe,
   markGmailMessageAsSpam,
 } from './services/gmail';
+import {
+  mergePaginatedEmails,
+  resolveSidebarCounts,
+  applyLocalCountDelta,
+} from './utils/gmailCounts';
 import {
   loadOfflineInboxCache,
   saveOfflineInboxCache,
@@ -125,6 +132,7 @@ export default function App() {
 
   // Real AI Sorting status
   const [aiSortStatus, setAiSortStatus] = useState<AiSortStatus>(INITIAL_AI_SORT_STATUS);
+  const [hasCompletedAiSort, setHasCompletedAiSort] = useState<boolean>(false);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -142,6 +150,8 @@ export default function App() {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [gmailNextPageToken, setGmailNextPageToken] = useState<string | undefined>(undefined);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const isLoadingMoreRef = useRef<boolean>(false);
+  const [labelCounts, setLabelCounts] = useState<GmailLabelCounts | null>(null);
   const [authNotice, setAuthNotice] = useState<ClassifiedAuthError | null>(null);
 
   // Assistant Action Log & Undo history
@@ -182,7 +192,7 @@ export default function App() {
     }, 4000);
   }, []);
 
-  // Load Gmail messages (first page)
+  // Load Gmail messages (first page of 40) + authoritative Gmail profile/label counts
   const loadGmailMessages = useCallback(
     async (token?: string, query?: string) => {
       const accessToken = token || getCachedAccessToken();
@@ -190,9 +200,16 @@ export default function App() {
 
       setIsRefreshing(true);
       try {
-        const page = await fetchGmailInboxPage(accessToken, 40, query);
+        const [page, counts] = await Promise.all([
+          fetchGmailInboxPage(accessToken, 40, query),
+          fetchGmailLabelCounts(accessToken),
+        ]);
         setEmails(page.messages);
         setGmailNextPageToken(page.nextPageToken);
+        setHasCompletedAiSort(false);
+        if (counts) {
+          setLabelCounts(counts);
+        }
         setSelectedIndex(-1);
         if (page.messages.length > 0) {
           showToast(`Synchronisé : ${page.messages.length} messages`);
@@ -207,30 +224,30 @@ export default function App() {
     [showToast]
   );
 
-  // Load next page of Gmail messages beyond the initial 40
+  // Automatically load next page of Gmail messages beyond the initial 40 (silent append + dedup)
   const handleLoadMoreGmail = useCallback(async () => {
     const accessToken = getCachedAccessToken();
-    if (!accessToken || !gmailNextPageToken || isLoadingMore) return;
+    if (!accessToken || !gmailNextPageToken || isLoadingMoreRef.current) return;
 
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
-      const page = await fetchGmailInboxPage(accessToken, 40, searchQuery || undefined, gmailNextPageToken);
-      setEmails((prev) => {
-        const seen = new Set(prev.map((m) => m.id));
-        const additions = page.messages.filter((m) => !seen.has(m.id));
-        return [...prev, ...additions];
-      });
+      const page = await fetchGmailInboxPage(
+        accessToken,
+        40,
+        searchQuery || undefined,
+        gmailNextPageToken
+      );
+      setEmails((prev) => mergePaginatedEmails(prev, page.messages));
       setGmailNextPageToken(page.nextPageToken);
-      if (page.messages.length > 0) {
-        showToast(`${page.messages.length} messages supplémentaires chargés.`);
-      }
     } catch (err: any) {
       console.error('Failed to load more Gmail messages:', err);
       showToast(`Impossible de charger plus de messages : ${err.message || 'Erreur'}`);
     } finally {
+      isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
-  }, [gmailNextPageToken, isLoadingMore, searchQuery, showToast]);
+  }, [gmailNextPageToken, searchQuery, showToast]);
 
   // Listen for Firebase Auth on startup & hydrate offline cache
   useEffect(() => {
@@ -294,6 +311,8 @@ export default function App() {
     setEmails([]);
     setActions([]);
     setGmailNextPageToken(undefined);
+    setLabelCounts(null);
+    setHasCompletedAiSort(false);
     setSelectedIndex(-1);
     setDetailEmail(null);
     showToast('Déconnecté de Gmail.');
@@ -359,6 +378,9 @@ export default function App() {
     });
 
     setEmails(result.emails);
+    if (result.status.phase === 'done') {
+      setHasCompletedAiSort(true);
+    }
     showToast(result.status.message);
   };
 
@@ -509,8 +531,20 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
+          const unreadTrashed = targetEmails.filter(
+            (e) => e.status === 'inbox' && !e.isRead
+          ).length;
+          const inboxTrashed = targetEmails.filter((e) => e.status === 'inbox').length;
+
           setEmails((prev) =>
             prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'trashed' } : e))
+          );
+          setLabelCounts((prev) =>
+            applyLocalCountDelta(prev, {
+              inboxTotal: -inboxTrashed,
+              inboxUnread: -unreadTrashed,
+              trashTotal: targetEmails.length,
+            })
           );
           if (detailEmail && emailIds.includes(detailEmail.id)) {
             setDetailEmail(null);
@@ -709,29 +743,62 @@ export default function App() {
 
   const handleRestoreFromTrash = useCallback(
     (emailId: string) => {
+      const target = emails.find((e) => e.id === emailId);
       setEmails((prev) =>
         prev.map((e) => (e.id === emailId ? { ...e, status: 'inbox' } : e))
       );
+      if (target && target.status === 'trashed') {
+        setLabelCounts((prev) =>
+          applyLocalCountDelta(prev, {
+            trashTotal: -1,
+            inboxTotal: 1,
+            inboxUnread: target.isRead ? 0 : 1,
+          })
+        );
+      }
       const token = getCachedAccessToken();
       if (token && isLiveGmail && !settings.dryRunMode) {
         untrashGmailMessage(token, emailId).catch(console.error);
       }
       showToast('Message restauré dans la boîte de réception.');
     },
-    [isLiveGmail, settings.dryRunMode, showToast]
+    [emails, isLiveGmail, settings.dryRunMode, showToast]
   );
 
-  const handleToggleUnread = useCallback((emailId: string) => {
-    setEmails((prev) =>
-      prev.map((e) => (e.id === emailId ? { ...e, isRead: !e.isRead } : e))
-    );
-  }, []);
+  const handleToggleUnread = useCallback(
+    (emailId: string) => {
+      const target = emails.find((e) => e.id === emailId);
+      setEmails((prev) =>
+        prev.map((e) => (e.id === emailId ? { ...e, isRead: !e.isRead } : e))
+      );
+      if (target && target.status === 'inbox') {
+        setLabelCounts((prev) =>
+          applyLocalCountDelta(prev, {
+            inboxUnread: target.isRead ? 1 : -1,
+          })
+        );
+      }
+    },
+    [emails]
+  );
 
   const handleBulkArchive = useCallback(
     (emailIds: string[]) => {
+      const archivedTargets = emails.filter(
+        (e) => emailIds.includes(e.id) && e.status === 'inbox'
+      );
+      const unreadArchived = archivedTargets.filter((e) => !e.isRead).length;
       setEmails((prev) =>
         prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'archived' } : e))
       );
+      if (archivedTargets.length > 0) {
+        setLabelCounts((prev) =>
+          applyLocalCountDelta(prev, {
+            inboxTotal: -archivedTargets.length,
+            inboxUnread: -unreadArchived,
+          })
+        );
+      }
       if (detailEmail && emailIds.includes(detailEmail.id)) {
         setDetailEmail(null);
       }
@@ -760,7 +827,7 @@ export default function App() {
 
       showToast(`${emailIds.length} message(s) archivé(s).`);
     },
-    [isLiveGmail, settings.dryRunMode, showToast, detailEmail]
+    [emails, isLiveGmail, settings.dryRunMode, showToast, detailEmail]
   );
 
   const handleSingleArchive = useCallback(
@@ -841,6 +908,7 @@ export default function App() {
       status: 'draft',
     };
     setEmails((prev) => [draftMessage, ...prev]);
+    setLabelCounts((prev) => applyLocalCountDelta(prev, { draftTotal: 1 }));
 
     const token = getCachedAccessToken();
     if (token && isLiveGmail) {
@@ -887,6 +955,9 @@ export default function App() {
     };
 
     setEmails((prev) => [newEmail, ...prev]);
+    setLabelCounts((prev) =>
+      applyLocalCountDelta(prev, { sentTotal: 1, profileMessagesTotal: 1 })
+    );
 
     const record: AssistantActionRecord = {
       id: `compose-send-${Date.now()}`,
@@ -934,6 +1005,7 @@ export default function App() {
     };
 
     setEmails((prev) => [newDraft, ...prev]);
+    setLabelCounts((prev) => applyLocalCountDelta(prev, { draftTotal: 1 }));
 
     const token = getCachedAccessToken();
     if (token && isLiveGmail && payload.to) {
@@ -1056,6 +1128,47 @@ export default function App() {
   const trashCount = useMemo(
     () => emails.filter((e) => e.status === 'trashed').length,
     [emails]
+  );
+
+  const localUnreadCount = useMemo(
+    () => activeInboxEmails.filter((e) => !e.isRead).length,
+    [activeInboxEmails]
+  );
+
+  const sidebarCounts = useMemo(
+    () =>
+      resolveSidebarCounts({
+        labelCounts,
+        localCounts: {
+          inboxTotal: activeInboxEmails.length,
+          inboxUnread: localUnreadCount,
+          trashTotal: trashCount,
+          draftTotal: draftsFolderCount,
+          sentTotal: sentCount,
+          spamTotal: spamCount,
+          assura: assuraCount,
+          yuh: yuhCount,
+          icloud: icloudCount,
+          info: infoCount,
+          pubsAndSpams: spamCount + newsletterCount,
+        },
+        hasCompletedAiSort,
+      }),
+    [
+      labelCounts,
+      activeInboxEmails.length,
+      localUnreadCount,
+      trashCount,
+      draftsFolderCount,
+      sentCount,
+      spamCount,
+      assuraCount,
+      yuhCount,
+      icloudCount,
+      infoCount,
+      newsletterCount,
+      hasCompletedAiSort,
+    ]
   );
 
   const displayedEmails = useMemo(() => {
@@ -1281,19 +1394,18 @@ export default function App() {
           onTabChange={handleTabChange}
           categoryFilter={categoryFilter}
           onCategoryFilterChange={handleCategoryChange}
-          unreadCount={activeInboxEmails.filter((e) => !e.isRead).length}
+          unreadCount={sidebarCounts.inboxUnread}
           replyDeskCount={replyDeskCount}
-          draftsFolderCount={draftsFolderCount}
-          sentCount={sentCount}
-          trashCount={trashCount}
+          draftsFolderCount={sidebarCounts.draftTotal}
+          sentCount={sidebarCounts.sentTotal}
+          trashCount={sidebarCounts.trashTotal}
           urgentCount={urgentCount}
-          totalActiveCount={activeInboxEmails.length}
-          spamCount={spamCount}
-          newsletterCount={newsletterCount}
-          assuraCount={assuraCount}
-          yuhCount={yuhCount}
-          icloudCount={icloudCount}
-          infoCount={infoCount}
+          totalActiveCount={sidebarCounts.allMessagesTotal}
+          assuraCount={sidebarCounts.categories.assura}
+          yuhCount={sidebarCounts.categories.yuh}
+          icloudCount={sidebarCounts.categories.icloud}
+          infoCount={sidebarCounts.categories.info}
+          pubsAndSpamsCount={sidebarCounts.categories.pubsAndSpams}
           mode={mode}
           onToggleMode={handleToggleMode}
           minutesSaved={digest.minutesSaved}
@@ -1345,6 +1457,11 @@ export default function App() {
                     setEmails((prev) =>
                       prev.map((e) => (e.id === email.id ? { ...e, isRead: true } : e))
                     );
+                    if (email.status === 'inbox') {
+                      setLabelCounts((prev) =>
+                        applyLocalCountDelta(prev, { inboxUnread: -1 })
+                      );
+                    }
                   }
                 }}
                 isAuthenticated={Boolean(user)}
@@ -1354,6 +1471,7 @@ export default function App() {
                 junkCount={newsletterCount + spamCount}
                 density={settings.listDensity || 'comfortable'}
                 isReaderOpen={Boolean(currentSelectedEmail)}
+                gmailMessagesTotal={labelCounts?.profileMessagesTotal ?? null}
                 hasMore={Boolean(isLiveGmail && gmailNextPageToken)}
                 isLoadingMore={isLoadingMore}
                 onLoadMore={handleLoadMoreGmail}
@@ -1443,8 +1561,8 @@ export default function App() {
           )}
 
           {activeTab === 'replydesk' && (
-            <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-white">
-              <div className="max-w-5xl mx-auto space-y-5">
+            <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-5 bg-white">
+              <div className="w-full space-y-5">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-neutral-900">
                     Réponses Express
