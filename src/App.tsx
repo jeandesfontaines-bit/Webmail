@@ -45,6 +45,7 @@ import {
   executeManualRestoreEmail,
   executeManualMarkSpamEmails,
   executeManualUnsubscribeEmails,
+  rollbackFailedManualEmails,
 } from './services/gmailManualActions';
 import {
   mergePaginatedEmails,
@@ -652,6 +653,7 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
+          const previousSnapshots = targetEmails.map((e) => ({ ...e }));
           const draftTargets = targetEmails.filter((e) => e.status === 'draft');
           const nonDraftTargets = targetEmails.filter((e) => e.status !== 'draft');
           const draftIds = new Set(draftTargets.map((e) => e.id));
@@ -711,11 +713,60 @@ export default function App() {
             dryRunMode: settings.dryRunMode,
           }).catch((err) => {
             console.error('Manual Gmail trash failed:', err);
-            return { syncedWithGmail: false, simulated: false as const };
+            return {
+              syncedWithGmail: false,
+              simulated: false as const,
+              succeededIds: [] as string[],
+              failedIds: emailIds,
+              errorMessage:
+                err instanceof Error
+                  ? `Impossible de supprimer dans Gmail (${err.message}) — action annulée.`
+                  : 'Impossible de supprimer dans Gmail — action annulée.',
+            };
           });
 
           if (syncResult.simulated && syncResult.simulationNotice) {
             showToast(syncResult.simulationNotice);
+          } else if (!syncResult.syncedWithGmail) {
+            const rollbackIds =
+              syncResult.failedIds.length > 0 ? syncResult.failedIds : emailIds;
+            const rollbackSet = new Set(rollbackIds);
+            const failedSnapshots = previousSnapshots.filter((e) => rollbackSet.has(e.id));
+            const failedDrafts = failedSnapshots.filter((e) => e.status === 'draft');
+            const failedNonDrafts = failedSnapshots.filter((e) => e.status !== 'draft');
+            const failedInbox = failedNonDrafts.filter((e) => e.status === 'inbox').length;
+            const failedUnread = failedNonDrafts.filter(
+              (e) => e.status === 'inbox' && !e.isRead
+            ).length;
+            const failedSent = failedNonDrafts.filter(
+              (e) => e.status === 'sent' || e.status === 'replied'
+            ).length;
+
+            setEmails((prev) =>
+              rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
+            );
+            setLabelCounts((prev) =>
+              applyLocalCountDelta(prev, {
+                inboxTotal: failedInbox,
+                inboxUnread: failedUnread,
+                trashTotal: -failedNonDrafts.length,
+                draftTotal: failedDrafts.length,
+                sentTotal: failedSent,
+              })
+            );
+            setActions((prev) =>
+              syncResult.succeededIds.length === 0
+                ? prev.filter((a) => a.id !== record.id)
+                : prev.map((a) =>
+                    a.id === record.id
+                      ? { ...a, targetEmailIds: syncResult.succeededIds }
+                      : a
+                  )
+            );
+            showToast(
+              syncResult.errorMessage ||
+                'Erreur Gmail : impossible de supprimer, action annulée.'
+            );
           } else {
             showToast(
               allDrafts
@@ -763,14 +814,26 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
+          const previousSnapshots = emails
+            .filter((e) => targetIds.includes(e.id))
+            .map((e) => ({ ...e }));
+          const inboxArchived = previousSnapshots.filter((e) => e.status === 'inbox');
+          const unreadArchived = inboxArchived.filter((e) => !e.isRead).length;
+
           setEmails((prev) =>
             prev.map((e) => (targetIds.includes(e.id) ? { ...e, status: 'archived' } : e))
           );
+          if (inboxArchived.length > 0) {
+            setLabelCounts((prev) =>
+              applyLocalCountDelta(prev, {
+                inboxTotal: -inboxArchived.length,
+                inboxUnread: -unreadArchived,
+              })
+            );
+          }
           if (detailEmail && targetIds.includes(detailEmail.id)) {
             setDetailEmail(null);
           }
-
-          addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
 
           const record: AssistantActionRecord = {
             id: `unsub-${Date.now()}`,
@@ -799,12 +862,59 @@ export default function App() {
             }
           ).catch((err) => {
             console.error('Manual Gmail unsubscribe failed:', err);
-            return { syncedWithGmail: false, simulated: false as const };
+            return {
+              syncedWithGmail: false,
+              simulated: false as const,
+              succeededIds: [] as string[],
+              failedIds: targetIds,
+              errorMessage:
+                err instanceof Error
+                  ? `Impossible de désabonner dans Gmail (${err.message}) — action annulée.`
+                  : 'Impossible de désabonner dans Gmail — action annulée.',
+            };
           });
 
           if (syncResult.simulated && syncResult.simulationNotice) {
+            addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
             showToast(syncResult.simulationNotice);
+          } else if (!syncResult.syncedWithGmail) {
+            const rollbackIds =
+              syncResult.failedIds.length > 0 ? syncResult.failedIds : targetIds;
+            const rollbackSet = new Set(rollbackIds);
+            const failedInbox = previousSnapshots.filter(
+              (e) => rollbackSet.has(e.id) && e.status === 'inbox'
+            );
+            const failedUnread = failedInbox.filter((e) => !e.isRead).length;
+
+            setEmails((prev) =>
+              rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
+            );
+            if (failedInbox.length > 0) {
+              setLabelCounts((prev) =>
+                applyLocalCountDelta(prev, {
+                  inboxTotal: failedInbox.length,
+                  inboxUnread: failedUnread,
+                })
+              );
+            }
+            if (syncResult.succeededIds.length > 0) {
+              addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
+            }
+            setActions((prev) =>
+              syncResult.succeededIds.length === 0
+                ? prev.filter((a) => a.id !== record.id)
+                : prev.map((a) =>
+                    a.id === record.id
+                      ? { ...a, targetEmailIds: syncResult.succeededIds }
+                      : a
+                  )
+            );
+            showToast(
+              syncResult.errorMessage ||
+                'Erreur Gmail : impossible de désabonner, action annulée.'
+            );
           } else {
+            addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
             showToast(
               `Désabonné de ${group.senderName} (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} archivé${targetIds.length > 1 ? 's' : ''}).`
             );
@@ -812,7 +922,7 @@ export default function App() {
         },
       });
     },
-    [isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
+    [emails, isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
   );
 
   const requestMarkSenderSpam = useCallback(
@@ -848,6 +958,12 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
+          const previousSnapshots = emails
+            .filter((e) => targetIds.includes(e.id))
+            .map((e) => ({ ...e }));
+          const inboxTargets = previousSnapshots.filter((e) => e.status === 'inbox');
+          const unreadTargets = inboxTargets.filter((e) => !e.isRead).length;
+
           setEmails((prev) =>
             prev.map((e) =>
               targetIds.includes(e.id)
@@ -855,11 +971,18 @@ export default function App() {
                 : e
             )
           );
+          if (inboxTargets.length > 0) {
+            setLabelCounts((prev) =>
+              applyLocalCountDelta(prev, {
+                inboxTotal: -inboxTargets.length,
+                inboxUnread: -unreadTargets,
+                trashTotal: inboxTargets.length,
+              })
+            );
+          }
           if (detailEmail && targetIds.includes(detailEmail.id)) {
             setDetailEmail(null);
           }
-
-          addDomainRuleIfMissing(group.domain, 'spam', 'delete');
 
           const record: AssistantActionRecord = {
             id: `spam-${Date.now()}`,
@@ -883,12 +1006,60 @@ export default function App() {
             dryRunMode: settings.dryRunMode,
           }).catch((err) => {
             console.error('Manual Gmail spam failed:', err);
-            return { syncedWithGmail: false, simulated: false as const };
+            return {
+              syncedWithGmail: false,
+              simulated: false as const,
+              succeededIds: [] as string[],
+              failedIds: targetIds,
+              errorMessage:
+                err instanceof Error
+                  ? `Impossible de signaler comme spam dans Gmail (${err.message}) — action annulée.`
+                  : 'Impossible de signaler comme spam dans Gmail — action annulée.',
+            };
           });
 
           if (syncResult.simulated && syncResult.simulationNotice) {
+            addDomainRuleIfMissing(group.domain, 'spam', 'delete');
             showToast(syncResult.simulationNotice);
+          } else if (!syncResult.syncedWithGmail) {
+            const rollbackIds =
+              syncResult.failedIds.length > 0 ? syncResult.failedIds : targetIds;
+            const rollbackSet = new Set(rollbackIds);
+            const failedInbox = previousSnapshots.filter(
+              (e) => rollbackSet.has(e.id) && e.status === 'inbox'
+            );
+            const failedUnread = failedInbox.filter((e) => !e.isRead).length;
+
+            setEmails((prev) =>
+              rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
+            );
+            if (failedInbox.length > 0) {
+              setLabelCounts((prev) =>
+                applyLocalCountDelta(prev, {
+                  inboxTotal: failedInbox.length,
+                  inboxUnread: failedUnread,
+                  trashTotal: -failedInbox.length,
+                })
+              );
+            }
+            if (syncResult.succeededIds.length > 0) {
+              addDomainRuleIfMissing(group.domain, 'spam', 'delete');
+            }
+            setActions((prev) =>
+              syncResult.succeededIds.length === 0
+                ? prev.filter((a) => a.id !== record.id)
+                : prev.map((a) =>
+                    a.id === record.id
+                      ? { ...a, targetEmailIds: syncResult.succeededIds }
+                      : a
+                  )
+            );
+            showToast(
+              syncResult.errorMessage ||
+                'Erreur Gmail : impossible de signaler comme spam, action annulée.'
+            );
           } else {
+            addDomainRuleIfMissing(group.domain, 'spam', 'delete');
             showToast(
               `${group.senderName} signalé comme spam (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} supprimé${targetIds.length > 1 ? 's' : ''}).`
             );
@@ -896,12 +1067,14 @@ export default function App() {
         },
       });
     },
-    [isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
+    [emails, isLiveGmail, settings.dryRunMode, detailEmail, addDomainRuleIfMissing, showToast]
   );
 
   const handleRestoreFromTrash = useCallback(
     async (emailId: string) => {
       const target = emails.find((e) => e.id === emailId);
+      const previousSnapshot = target ? { ...target } : null;
+
       setEmails((prev) =>
         prev.map((e) => (e.id === emailId ? { ...e, status: 'inbox' } : e))
       );
@@ -914,6 +1087,7 @@ export default function App() {
           })
         );
       }
+
       const token = getCachedAccessToken();
       const syncResult = await executeManualRestoreEmail(emailId, {
         accessToken: token,
@@ -921,10 +1095,39 @@ export default function App() {
         dryRunMode: settings.dryRunMode,
       }).catch((err) => {
         console.error('Manual Gmail restore failed:', err);
-        return { syncedWithGmail: false, simulated: false as const };
+        return {
+          syncedWithGmail: false,
+          simulated: false as const,
+          succeededIds: [] as string[],
+          failedIds: [emailId],
+          errorMessage:
+            err instanceof Error
+              ? `Impossible de restaurer dans Gmail (${err.message}) — action annulée.`
+              : 'Impossible de restaurer dans Gmail — action annulée.',
+        };
       });
+
       if (syncResult.simulated && syncResult.simulationNotice) {
         showToast(syncResult.simulationNotice);
+      } else if (!syncResult.syncedWithGmail) {
+        if (previousSnapshot) {
+          setEmails((prev) =>
+            rollbackFailedManualEmails(prev, [previousSnapshot], [emailId])
+          );
+          if (previousSnapshot.status === 'trashed') {
+            setLabelCounts((prev) =>
+              applyLocalCountDelta(prev, {
+                trashTotal: 1,
+                inboxTotal: -1,
+                inboxUnread: previousSnapshot.isRead ? 0 : -1,
+              })
+            );
+          }
+        }
+        showToast(
+          syncResult.errorMessage ||
+            'Erreur Gmail : impossible de restaurer le message, action annulée.'
+        );
       } else {
         showToast('Message restauré dans la boîte de réception.');
       }
@@ -951,10 +1154,12 @@ export default function App() {
 
   const handleBulkArchive = useCallback(
     (emailIds: string[]) => {
-      const archivedTargets = emails.filter(
-        (e) => emailIds.includes(e.id) && e.status === 'inbox'
-      );
+      const previousSnapshots = emails
+        .filter((e) => emailIds.includes(e.id))
+        .map((e) => ({ ...e }));
+      const archivedTargets = previousSnapshots.filter((e) => e.status === 'inbox');
       const unreadArchived = archivedTargets.filter((e) => !e.isRead).length;
+
       setEmails((prev) =>
         prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'archived' } : e))
       );
@@ -985,6 +1190,40 @@ export default function App() {
       };
       setActions((prev) => [record, ...prev]);
 
+      const rollbackArchive = (
+        rollbackIds: string[],
+        succeededIds: string[],
+        errorMessage?: string
+      ) => {
+        const rollbackSet = new Set(rollbackIds);
+        const failedInbox = previousSnapshots.filter(
+          (e) => rollbackSet.has(e.id) && e.status === 'inbox'
+        );
+        const failedUnread = failedInbox.filter((e) => !e.isRead).length;
+
+        setEmails((prev) =>
+          rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
+        );
+        if (failedInbox.length > 0) {
+          setLabelCounts((prev) =>
+            applyLocalCountDelta(prev, {
+              inboxTotal: failedInbox.length,
+              inboxUnread: failedUnread,
+            })
+          );
+        }
+        setActions((prev) =>
+          succeededIds.length === 0
+            ? prev.filter((a) => a.id !== record.id)
+            : prev.map((a) =>
+                a.id === record.id ? { ...a, targetEmailIds: succeededIds } : a
+              )
+        );
+        showToast(
+          errorMessage || "Erreur Gmail : impossible d'archiver, action annulée."
+        );
+      };
+
       const token = getCachedAccessToken();
       executeManualArchiveEmails(emailIds, {
         accessToken: token,
@@ -994,13 +1233,23 @@ export default function App() {
         .then((syncResult) => {
           if (syncResult.simulated && syncResult.simulationNotice) {
             showToast(syncResult.simulationNotice);
+          } else if (!syncResult.syncedWithGmail) {
+            const rollbackIds =
+              syncResult.failedIds.length > 0 ? syncResult.failedIds : emailIds;
+            rollbackArchive(rollbackIds, syncResult.succeededIds, syncResult.errorMessage);
           } else {
             showToast(`${emailIds.length} message(s) archivé(s).`);
           }
         })
         .catch((err) => {
           console.error('Manual Gmail archive failed:', err);
-          showToast(`${emailIds.length} message(s) archivé(s).`);
+          rollbackArchive(
+            emailIds,
+            [],
+            err instanceof Error
+              ? `Impossible d'archiver dans Gmail (${err.message}) — action annulée.`
+              : "Impossible d'archiver dans Gmail — action annulée."
+          );
         });
     },
     [emails, isLiveGmail, settings.dryRunMode, showToast, detailEmail]
