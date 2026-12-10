@@ -17,6 +17,7 @@ import {
   AlertCircle,
   ImageOff,
   Tag,
+  Loader2,
 } from 'lucide-react';
 
 interface EmailDetailModalProps {
@@ -27,6 +28,7 @@ interface EmailDetailModalProps {
   onTrash: (emailId: string) => void;
   onArchive: (emailId: string) => void;
   onDownloadAttachment?: (emailId: string, attachment: EmailAttachment) => Promise<void>;
+  isBodyLoading?: boolean;
 }
 
 export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
@@ -37,6 +39,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
   onTrash,
   onArchive,
   onDownloadAttachment,
+  isBodyLoading = false,
 }) => {
   const [showRemoteImages, setShowRemoteImages] = useState(false);
 
@@ -174,6 +177,17 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
           <div className="mx-4 md:mx-5 mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600 shrink-0">
             <span className="font-semibold text-neutral-800">Analyse Sift : </span>
             <span>{email.actionReason}</span>
+          </div>
+        )}
+
+        {isBodyLoading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 md:mx-5 mt-3 inline-flex items-center gap-2 text-xs text-neutral-500 shrink-0"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0" />
+            <span>Chargement du contenu complet...</span>
           </div>
         )}
 

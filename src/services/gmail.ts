@@ -19,6 +19,23 @@ export interface ReplyThreadingHeaders {
   references?: string;
 }
 
+export const GMAIL_METADATA_HEADERS = [
+  'From',
+  'To',
+  'Subject',
+  'Date',
+  'Message-ID',
+  'References',
+  'List-Unsubscribe',
+  'List-Unsubscribe-Post',
+  'List-Id',
+  'Precedence',
+  'Delivered-To',
+  'X-Forwarded-To',
+] as const;
+
+export const GMAIL_LIST_BATCH_SIZE = 10;
+
 interface GmailHeader {
   name: string;
   value: string;
@@ -42,13 +59,57 @@ interface GmailMessageDetail {
   snippet?: string;
   internalDate?: string;
   payload?: {
-    headers: GmailHeader[];
-    mimeType: string;
+    headers?: GmailHeader[];
+    mimeType?: string;
     body?: {
       data?: string;
     };
     parts?: GmailPart[];
   };
+}
+
+export interface GmailFullMessageContent {
+  body: string;
+  attachments?: EmailMessage['attachments'];
+  rfcMessageId?: string;
+  references?: string;
+}
+
+/**
+ * In-memory cache of full message bodies keyed by Gmail message id.
+ */
+const fullMessageBodyCache = new Map<string, GmailFullMessageContent>();
+
+export function getCachedGmailMessageBody(
+  messageId: string
+): GmailFullMessageContent | undefined {
+  return fullMessageBodyCache.get(messageId);
+}
+
+export function clearGmailBodyCache(): void {
+  fullMessageBodyCache.clear();
+}
+
+/**
+ * Builds the Gmail `format=metadata` URL with explicit metadataHeaders so list
+ * loading transfers only minimal headers + snippet instead of full MIME trees.
+ */
+export function buildGmailMetadataUrl(
+  messageId: string,
+  folder: GmailFolder = 'inbox',
+  draftId?: string
+): string {
+  const headerParams = GMAIL_METADATA_HEADERS.map(
+    (h) => `metadataHeaders=${encodeURIComponent(h)}`
+  ).join('&');
+
+  // Gmail messages.get accepts format=metadata + metadataHeaders for all folders
+  // (drafts.list also provides message.id; fall back to drafts.get only if missing).
+  if (folder === 'drafts' && draftId && !messageId) {
+    return `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}?format=metadata`;
+  }
+
+  return `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=metadata&${headerParams}`;
 }
 
 /**
@@ -87,12 +148,17 @@ function encodeBase64Url(str: string): string {
  */
 function extractBodyFromPayload(payload?: GmailMessageDetail['payload']): { bodyText: string; htmlBody?: string } {
   if (!payload) return { bodyText: '' };
-  
+
   let plainText = '';
   let htmlText = '';
 
   if (payload.body?.data) {
-    plainText = decodeBase64Url(payload.body.data);
+    const decoded = decodeBase64Url(payload.body.data);
+    if (payload.mimeType === 'text/html') {
+      htmlText = decoded;
+    } else {
+      plainText = decoded;
+    }
   }
 
   function traverseParts(parts?: GmailPart[]) {
@@ -111,8 +177,9 @@ function extractBodyFromPayload(payload?: GmailMessageDetail['payload']): { body
 
   traverseParts(payload.parts);
 
-  const bodyText = plainText || (htmlText ? htmlText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '');
-  return { bodyText, htmlBody: htmlText };
+  const bodyText =
+    plainText || (htmlText ? htmlText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  return { bodyText, htmlBody: htmlText || undefined };
 }
 
 /**
@@ -150,8 +217,59 @@ export interface GmailInboxPageResult {
 }
 
 /**
+ * Fetches the full MIME body + attachments of a single Gmail message on demand,
+ * caching the result in memory by message id so reopening is instant.
+ */
+export async function fetchGmailMessageFull(
+  accessToken: string,
+  messageId: string,
+  draftId?: string
+): Promise<GmailFullMessageContent> {
+  const cached = fullMessageBodyCache.get(messageId);
+  if (cached) {
+    return cached;
+  }
+
+  const url =
+    draftId && messageId.startsWith('draft-')
+      ? `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}?format=full`
+      : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=full`;
+
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Gmail API error (${res.status}): ${await res.text()}`);
+  }
+
+  const json = await res.json();
+  const detail: GmailMessageDetail = json?.message ? (json.message as GmailMessageDetail) : (json as GmailMessageDetail);
+  const headers = detail.payload?.headers || [];
+  const getHeader = (name: string) =>
+    headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
+
+  const { bodyText, htmlBody } = extractBodyFromPayload(detail.payload);
+  const attachments = extractAttachments(detail.payload);
+
+  const result: GmailFullMessageContent = {
+    body: htmlBody || bodyText || detail.snippet || '',
+    attachments: attachments && attachments.length > 0 ? attachments : undefined,
+    rfcMessageId: getHeader('message-id') || undefined,
+    references: getHeader('references') || undefined,
+  };
+
+  fullMessageBodyCache.set(messageId, result);
+  return result;
+}
+
+/**
  * Fetches a page of messages for any Gmail folder (`inbox`, `sent`, `trash`, `drafts`)
- * with optional searchQuery and nextPageToken pagination.
+ * using lightweight `format=metadata` requests in parallel batches of 10.
+ * Full HTML/MIME body is lazy-loaded on open via `fetchGmailMessageFull` and cached by id.
  */
 export async function fetchGmailInboxPage(
   accessToken: string,
@@ -177,13 +295,14 @@ export async function fetchGmailInboxPage(
   const listData = await res.json();
   const nextPageToken: string | undefined = listData.nextPageToken || undefined;
   const folderStatus = getFolderEmailStatus(folder);
+  const isInboxFolder = folder === 'inbox';
 
   // Drafts endpoint returns `{ drafts: [{ id, message: { id, threadId } }] }`
   const rawRefs: Array<{ messageId: string; draftId?: string }> =
     folder === 'drafts'
       ? ((listData.drafts || []) as Array<{ id: string; message?: { id: string } }>)
           .filter((d) => Boolean(d.id))
-          .map((d) => ({ messageId: d.message?.id || d.id, draftId: d.id }))
+          .map((d) => ({ messageId: d.message?.id || '', draftId: d.id }))
       : ((listData.messages || []) as Array<{ id: string }>).map((m) => ({
           messageId: m.id,
         }));
@@ -193,16 +312,12 @@ export async function fetchGmailInboxPage(
   }
 
   const emails: EmailMessage[] = [];
-  const batchSize = 5;
 
-  for (let i = 0; i < rawRefs.length; i += batchSize) {
-    const batch = rawRefs.slice(i, i + batchSize);
+  for (let i = 0; i < rawRefs.length; i += GMAIL_LIST_BATCH_SIZE) {
+    const batch = rawRefs.slice(i, i + GMAIL_LIST_BATCH_SIZE);
     const detailPromises = batch.map(async (ref) => {
       try {
-        const detailUrl =
-          folder === 'drafts' && ref.draftId
-            ? `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${ref.draftId}?format=full`
-            : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.messageId}?format=full`;
+        const detailUrl = buildGmailMetadataUrl(ref.messageId, folder, ref.draftId);
         const detailRes = await fetch(detailUrl, {
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -211,12 +326,13 @@ export async function fetchGmailInboxPage(
         });
         if (!detailRes.ok) return null;
         const json = await detailRes.json();
-        const detail: GmailMessageDetail | undefined =
-          folder === 'drafts' ? (json?.message as GmailMessageDetail | undefined) : (json as GmailMessageDetail);
+        const detail: GmailMessageDetail | undefined = json?.message
+          ? (json.message as GmailMessageDetail)
+          : (json as GmailMessageDetail);
         if (!detail) return null;
         return { detail, draftId: ref.draftId };
       } catch (err) {
-        console.warn(`Failed to fetch message ${ref.messageId}:`, err);
+        console.warn(`Failed to fetch message metadata ${ref.messageId || ref.draftId}:`, err);
         return null;
       }
     });
@@ -234,7 +350,7 @@ export async function fetchGmailInboxPage(
       const toRaw = getHeader('to');
       const deliveredTo = getHeader('delivered-to');
       const xForwardedTo = getHeader('x-forwarded-to');
-      const subject = getHeader('subject') || '(No Subject)';
+      const subject = getHeader('subject') || '(Sans objet)';
       const dateHeader = getHeader('date');
 
       let senderName = fromRaw;
@@ -245,72 +361,84 @@ export async function fetchGmailInboxPage(
         senderEmail = match[2].trim();
       }
 
-      // Check iCloud forwarding
-      const isIcloudForward =
-        toRaw.toLowerCase().includes('@icloud.com') ||
-        toRaw.toLowerCase().includes('@me.com') ||
-        toRaw.toLowerCase().includes('@mac.com') ||
-        deliveredTo.toLowerCase().includes('@icloud.com') ||
-        deliveredTo.toLowerCase().includes('@me.com') ||
-        deliveredTo.toLowerCase().includes('@mac.com') ||
-        xForwardedTo.toLowerCase().includes('@icloud.com') ||
-        xForwardedTo.toLowerCase().includes('@me.com') ||
-        xForwardedTo.toLowerCase().includes('@mac.com');
-
-      const { bodyText, htmlBody } = extractBodyFromPayload(detail.payload);
-      const fullBody = htmlBody || bodyText || detail.snippet || '';
-      const attachments = extractAttachments(detail.payload);
+      const cachedFull = fullMessageBodyCache.get(detail.id);
+      const snippet = detail.snippet || '';
+      const bodyForList = cachedFull?.body || snippet;
 
       const isUnread = Boolean(detail.labelIds?.includes('UNREAD'));
       const isStarred = Boolean(detail.labelIds?.includes('STARRED'));
 
-      const messageIdHeader = getHeader('message-id');
-      const referencesHeader = getHeader('references');
+      const messageIdHeader = getHeader('message-id') || cachedFull?.rfcMessageId;
+      const referencesHeader = getHeader('references') || cachedFull?.references;
       const listUnsubscribeHeader = getHeader('list-unsubscribe');
       const listUnsubscribePostHeader = getHeader('list-unsubscribe-post');
-      const hasListUnsubscribe = Boolean(listUnsubscribeHeader || getHeader('list-id'));
-      const precedence = getHeader('precedence').toLowerCase();
-      const isBulk = precedence === 'bulk' || precedence === 'list';
 
-      // Custom rule checks (Assura, Yuh)
-      let forcedCategory: EmailMessage['category'] | undefined;
-      let forcedAction: EmailMessage['suggestedAction'] | undefined;
+      let category: EmailMessage['category'] = 'general';
+      let priority: EmailMessage['priority'] = 'fyi';
+      let suggestedAction: EmailMessage['suggestedAction'] = 'none';
+      let actionReason: string | undefined;
+      let spamConfidence: number | undefined;
+      let isIcloudForward = false;
 
-      if (senderEmail.includes('assura.ch') || subject.toLowerCase().includes('assura')) {
-        forcedCategory = 'assura';
-        forcedAction = 'archive';
-      } else if (senderEmail.includes('yuh.com')) {
-        forcedCategory = 'yuh';
-        if (
-          subject.toLowerCase().includes('ta carte est bloquée') ||
-          subject.toLowerCase().includes('ta carte est débloquée') ||
-          subject.toLowerCase().includes('ta carte est debloquee') ||
-          subject.toLowerCase().includes('card is blocked') ||
-          subject.toLowerCase().includes('card is unblocked')
-        ) {
-          forcedAction = 'delete';
-        } else {
+      // Forced rules (Assura, Yuh, iCloud) and classifyEmail apply ONLY to the Inbox folder
+      if (isInboxFolder) {
+        isIcloudForward =
+          toRaw.toLowerCase().includes('@icloud.com') ||
+          toRaw.toLowerCase().includes('@me.com') ||
+          toRaw.toLowerCase().includes('@mac.com') ||
+          deliveredTo.toLowerCase().includes('@icloud.com') ||
+          deliveredTo.toLowerCase().includes('@me.com') ||
+          deliveredTo.toLowerCase().includes('@mac.com') ||
+          xForwardedTo.toLowerCase().includes('@icloud.com') ||
+          xForwardedTo.toLowerCase().includes('@me.com') ||
+          xForwardedTo.toLowerCase().includes('@mac.com');
+
+        const hasListUnsubscribe = Boolean(listUnsubscribeHeader || getHeader('list-id'));
+        const precedence = getHeader('precedence').toLowerCase();
+        const isBulk = precedence === 'bulk' || precedence === 'list';
+
+        let forcedCategory: EmailMessage['category'] | undefined;
+        let forcedAction: EmailMessage['suggestedAction'] | undefined;
+
+        if (senderEmail.includes('assura.ch') || subject.toLowerCase().includes('assura')) {
+          forcedCategory = 'assura';
           forcedAction = 'archive';
+        } else if (senderEmail.includes('yuh.com')) {
+          forcedCategory = 'yuh';
+          if (
+            subject.toLowerCase().includes('ta carte est bloquée') ||
+            subject.toLowerCase().includes('ta carte est débloquée') ||
+            subject.toLowerCase().includes('ta carte est debloquee') ||
+            subject.toLowerCase().includes('card is blocked') ||
+            subject.toLowerCase().includes('card is unblocked')
+          ) {
+            forcedAction = 'delete';
+          } else {
+            forcedAction = 'archive';
+          }
+        } else if (isIcloudForward && !isBulk) {
+          forcedCategory = 'icloud';
         }
-      } else if (isIcloudForward && !isBulk) {
-        forcedCategory = 'icloud';
+
+        const classification = classifyEmail(
+          {
+            subject,
+            body: bodyForList,
+            senderEmail,
+            senderName,
+          },
+          {
+            labels: detail.labelIds || [],
+            hasListUnsubscribe: hasListUnsubscribe || isBulk,
+          }
+        );
+
+        category = forcedCategory || classification.category;
+        priority = classification.priority;
+        suggestedAction = forcedAction || classification.suggestedAction;
+        actionReason = classification.actionReason;
+        spamConfidence = classification.spamConfidence;
       }
-
-      const classification = classifyEmail(
-        {
-          subject,
-          body: fullBody,
-          senderEmail,
-          senderName,
-        },
-        {
-          labels: detail.labelIds || [],
-          hasListUnsubscribe: hasListUnsubscribe || isBulk,
-        }
-      );
-
-      const category = forcedCategory || classification.category;
-      const suggestedAction = forcedAction || classification.suggestedAction;
 
       const emailObj: EmailMessage = {
         id: detail.id,
@@ -322,8 +450,9 @@ export async function fetchGmailInboxPage(
         senderEmail,
         recipientEmail: toRaw,
         subject,
-        snippet: detail.snippet || '',
-        body: fullBody,
+        snippet,
+        body: bodyForList,
+        isBodyLoaded: Boolean(cachedFull),
         date: dateHeader
           ? new Date(dateHeader).toISOString()
           : detail.internalDate
@@ -331,21 +460,23 @@ export async function fetchGmailInboxPage(
           : new Date().toISOString(),
         isRead: folder === 'sent' || folder === 'drafts' ? true : !isUnread,
         isStarred,
-        priority: classification.priority,
+        priority,
         category,
-        tags: detail.labelIds?.filter((l) => !['INBOX', 'UNREAD', 'CATEGORY_PERSONAL'].includes(l)) || [],
+        tags:
+          detail.labelIds?.filter((l) => !['INBOX', 'UNREAD', 'CATEGORY_PERSONAL'].includes(l)) ||
+          [],
         suggestedAction,
-        actionReason: folder === 'inbox' ? classification.actionReason : undefined,
-        spamConfidence: classification.spamConfidence,
+        actionReason,
+        spamConfidence,
         status: folderStatus,
         isIcloudForward,
         listUnsubscribe: listUnsubscribeHeader || undefined,
         listUnsubscribePost: listUnsubscribePostHeader || undefined,
-        attachments: attachments && attachments.length > 0 ? attachments : undefined,
+        attachments: cachedFull?.attachments,
       };
 
       if (
-        folder === 'inbox' &&
+        isInboxFolder &&
         suggestedAction === 'reply' &&
         (category === 'needs_reply' || category === 'urgent_action')
       ) {

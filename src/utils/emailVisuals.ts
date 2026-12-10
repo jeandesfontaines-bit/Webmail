@@ -175,6 +175,15 @@ export function getCategoryBadgeMeta(category: EmailCategory): CategoryBadgeMeta
  * Prioritizes Urgent / Action requise signals, then domain categories (Assura, Yuh, iCloud, Info, Spam, Newsletter).
  */
 export function getRowBadges(email: EmailMessage): Array<CategoryBadgeMeta & { kind: 'urgent' | 'action' | 'category' }> {
+  if (
+    email.status === 'sent' ||
+    email.status === 'trashed' ||
+    email.status === 'draft' ||
+    email.status === 'replied'
+  ) {
+    return [];
+  }
+
   const badges: Array<CategoryBadgeMeta & { kind: 'urgent' | 'action' | 'category' }> = [];
 
   if (email.priority === 'urgent' || email.category === 'urgent_action') {

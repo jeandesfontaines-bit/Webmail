@@ -8,8 +8,11 @@ import { ComposeMessagePayload } from '../types';
 import { parseAndValidateRecipients } from '../utils/emailValidation';
 import {
   ComposeWindowSize,
+  OpenComposeWindowSize,
+  ComposeDimensions,
   WindowPosition,
   clampComposePosition,
+  clampComposeDimensions,
   toggleCompactComposeSize,
   toggleExpandComposeSize,
 } from '../utils/composeWindow';
@@ -112,18 +115,22 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [discardConfirmMode, setDiscardConfirmMode] = useState<'none' | 'close' | 'trash'>('none');
 
   const [windowSize, setWindowSize] = useState<ComposeWindowSize>('normal');
-  const lastOpenSizeRef = useRef<'normal' | 'expanded'>('normal');
+  const lastOpenSizeRef = useRef<OpenComposeWindowSize>('normal');
+  const [customDimensions, setCustomDimensions] = useState<ComposeDimensions | null>(null);
   const [position, setPosition] = useState<WindowPosition | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isResizing, setIsResizing] = useState<boolean>(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
 
   const toInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const titleZoneRef = useRef<HTMLDivElement>(null);
 
   const isCompact = isDesktop && windowSize === 'compact';
   const isExpanded = isDesktop && windowSize === 'expanded';
+  const isCustomSize = isDesktop && windowSize === 'custom' && customDimensions !== null;
   const hasUnsavedContent = Boolean(to.trim() || subject.trim() || body.trim());
 
   // Track desktop vs mobile breakpoint (mobile stays full-screen, no drag/resize)
@@ -135,6 +142,16 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       if (!desktopNow) {
         setPosition(null);
       } else {
+        setCustomDimensions((prev) =>
+          prev
+            ? clampComposeDimensions({
+                width: prev.width,
+                height: prev.height,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight,
+              })
+            : null
+        );
         setPosition((prev) => {
           if (!prev || !containerRef.current) return prev;
           const rect = containerRef.current.getBoundingClientRect();
@@ -153,7 +170,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     return () => window.removeEventListener('resize', handleViewportResize);
   }, []);
 
-  // Re-clamp dragged position whenever windowSize changes (e.g., Normal -> Expanded)
+  // Re-clamp dragged position whenever windowSize or customDimensions changes
   useEffect(() => {
     if (!isOpen || !isDesktop || !position) return;
     const frameId = window.requestAnimationFrame(() => {
@@ -174,7 +191,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       });
     });
     return () => window.cancelAnimationFrame(frameId);
-  }, [isOpen, isDesktop, windowSize, position]);
+  }, [isOpen, isDesktop, windowSize, customDimensions, position]);
 
   // Restore any auto-saved draft when opening the composer if fields are currently empty
   useEffect(() => {
@@ -183,6 +200,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     setDiscardConfirmMode('none');
     setWindowSize('normal');
     lastOpenSizeRef.current = 'normal';
+    setCustomDimensions(null);
 
     if (!to.trim() && !subject.trim() && !body.trim()) {
       const saved = loadAutosavedDraft();
@@ -237,6 +255,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     setDiscardConfirmMode('none');
     setWindowSize('normal');
     lastOpenSizeRef.current = 'normal';
+    setCustomDimensions(null);
     setPosition(null);
     clearAutosavedDraft();
   }, []);
@@ -296,19 +315,21 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     if (!isDesktop) return;
     setWindowSize((prev) => {
       const next = toggleExpandComposeSize(prev);
-      if (next === 'normal' || next === 'expanded') {
-        lastOpenSizeRef.current = next;
-      }
+      lastOpenSizeRef.current = next;
       return next;
     });
   }, [isDesktop]);
 
-  // Pointer-event drag on title bar (desktop only); short click without movement toggles Compact
+  // Pointer-event drag on title bar (desktop only); short click (<4px) toggles Compact ONLY on the title zone
   const handleTitleBarPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!isDesktop || e.button !== 0) return;
       const el = containerRef.current;
       if (!el) return;
+
+      const clickedInsideTitleZone = Boolean(
+        titleZoneRef.current && titleZoneRef.current.contains(e.target as Node)
+      );
 
       const rect = el.getBoundingClientRect();
       const startX = e.clientX;
@@ -347,7 +368,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
         window.removeEventListener('pointercancel', handlePointerUp);
         setIsDragging(false);
 
-        if (!didDrag) {
+        if (!didDrag && clickedInsideTitleZone) {
           handleToggleCompact();
         }
       };
@@ -357,6 +378,59 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       window.addEventListener('pointercancel', handlePointerUp);
     },
     [isDesktop, handleToggleCompact]
+  );
+
+  // Free corner resize via Pointer Events (top-left when docked, bottom-right when floating)
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!isDesktop || isCompact || e.button !== 0) return;
+      const el = containerRef.current;
+      if (!el) return;
+
+      const rect = el.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startWidth = rect.width;
+      const startHeight = rect.height;
+      const floatingAtStart = position !== null;
+
+      setIsResizing(true);
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+
+        // Docked bottom-right: top-left handle grows width when dragging left (-dx) and height when dragging up (-dy)
+        // Floating: bottom-right handle grows width when dragging right (+dx) and height when dragging down (+dy)
+        const rawWidth = floatingAtStart ? startWidth + dx : startWidth - dx;
+        const rawHeight = floatingAtStart ? startHeight + dy : startHeight - dy;
+
+        const clamped = clampComposeDimensions({
+          width: rawWidth,
+          height: rawHeight,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        });
+
+        setCustomDimensions(clamped);
+        setWindowSize('custom');
+        lastOpenSizeRef.current = 'custom';
+      };
+
+      const handlePointerUp = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerUp);
+        setIsResizing(false);
+      };
+
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerUp);
+    },
+    [isDesktop, isCompact, position]
   );
 
   if (!isOpen) return null;
@@ -419,9 +493,11 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
   const headerTitle = formatComposeHeaderTitle(to, subject, isCompact);
 
-  // Compute desktop size classes across Compact / Normal / Expanded
+  // Compute desktop size classes across Compact / Normal / Expanded / Custom
   const desktopSizeClasses = isCompact
     ? 'md:w-[480px] md:max-w-[calc(100vw-2rem)] md:h-auto'
+    : isCustomSize
+    ? ''
     : isExpanded
     ? 'md:w-[min(760px,92vw)] md:h-[min(70vh,660px)] md:min-h-[460px]'
     : 'md:w-[480px] md:max-w-[calc(100vw-2rem)] md:h-[46vh] md:min-h-[400px] md:max-h-[calc(100vh-4rem)]';
@@ -432,20 +508,54 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     ? 'fixed z-50 md:rounded-xl md:border md:border-neutral-200'
     : 'fixed inset-0 z-50 md:inset-auto md:bottom-0 md:right-4 lg:right-8 md:rounded-t-xl md:border md:border-b-0 md:border-neutral-200';
 
+  const dynamicStyle: React.CSSProperties | undefined =
+    isFloating || isCustomSize
+      ? {
+          ...(isFloating && position ? { left: position.x, top: position.y } : {}),
+          ...(isCustomSize && customDimensions
+            ? { width: customDimensions.width, height: customDimensions.height }
+            : {}),
+        }
+      : undefined;
+
   return (
     <>
-      {/* Non-blocking Gmail-style compose window: 100% opaque bg-white, z-50, draggable & resizable on desktop; full-screen on mobile */}
+      {/* Non-blocking Gmail-style compose window: 100% opaque bg-white, z-50, draggable & freely resizable on desktop; full-screen on mobile */}
       <div
         ref={containerRef}
         role="dialog"
         aria-modal="false"
         aria-labelledby="compose-modal-title"
         data-compose-size={windowSize}
-        style={isFloating ? { left: position.x, top: position.y } : undefined}
+        style={dynamicStyle}
         className={`${containerPositionClasses} ${desktopSizeClasses} bg-white shadow-2xl flex flex-col overflow-hidden ${
-          isDragging ? 'select-none ring-2 ring-blue-500/30' : ''
+          isDragging || isResizing ? 'select-none ring-2 ring-blue-500/30' : ''
         }`}
       >
+        {/* Free Resize Handle (desktop only, when open): top-left when docked, bottom-right when floating */}
+        {isDesktop && !isCompact && (
+          <div
+            role="separator"
+            aria-label="Redimensionner la fenêtre de rédaction"
+            data-testid="compose-resize-handle"
+            data-resize-corner={isFloating ? 'bottom-right' : 'top-left'}
+            onPointerDown={handleResizePointerDown}
+            title="Glisser pour redimensionner"
+            className={`hidden md:flex absolute z-20 h-4 w-4 items-center justify-center cursor-nwse-resize group ${
+              isFloating ? 'bottom-0 right-0' : 'top-0 left-0'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`block h-2 w-2 border-neutral-300 group-hover:border-blue-500 transition-colors ${
+                isFloating
+                  ? 'border-r-2 border-b-2 rounded-br-[2px]'
+                  : 'border-l-2 border-t-2 rounded-tl-[2px]'
+              }`}
+            />
+          </div>
+        )}
+
         {/* Draggable Header Bar (desktop) */}
         <div
           onPointerDown={handleTitleBarPointerDown}
@@ -453,39 +563,49 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
           className={`flex items-center justify-between gap-2 bg-neutral-50 px-4 py-2.5 shrink-0 select-none ${
             isDesktop ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
           } ${isCompact ? '' : 'border-b border-neutral-200'}`}
-          title={
-            isDesktop
-              ? isCompact
-                ? 'Glisser pour déplacer • Cliquer pour rouvrir'
-                : 'Glisser pour déplacer • Cliquer pour réduire'
-              : undefined
-          }
+          title={isDesktop ? 'Glisser pour déplacer la fenêtre' : undefined}
         >
-          <div className="flex-1 min-w-0 text-left flex items-center gap-2">
-            {isDesktop && (
-              <GripHorizontal
-                className="h-3.5 w-3.5 text-neutral-400 shrink-0"
-                aria-hidden="true"
-              />
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2
-                  id="compose-modal-title"
-                  className="text-[13.5px] font-semibold text-neutral-900 tracking-tight truncate"
-                >
-                  {headerTitle}
-                </h2>
-                {autosaveStatus !== 'idle' && !isCompact && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
-                    <Check className="h-3 w-3 shrink-0" />
-                    {autosaveStatus === 'restored' ? 'Restauré' : 'Sauvegardé'}
-                  </span>
+          <div className="flex-1 min-w-0 flex items-center gap-2">
+            {/* Click-to-collapse triggers ONLY on this title zone (with 4px drag threshold) */}
+            <div
+              ref={titleZoneRef}
+              data-testid="compose-title-zone"
+              className={`inline-flex max-w-full min-w-0 items-center gap-2 ${
+                isDesktop ? 'cursor-pointer' : ''
+              }`}
+              title={
+                isDesktop
+                  ? isCompact
+                    ? 'Cliquer pour rouvrir • Glisser pour déplacer'
+                    : 'Cliquer pour réduire • Glisser pour déplacer'
+                  : undefined
+              }
+            >
+              {isDesktop && (
+                <GripHorizontal
+                  className="h-3.5 w-3.5 text-neutral-400 shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2
+                    id="compose-modal-title"
+                    className="text-[13.5px] font-semibold text-neutral-900 tracking-tight truncate"
+                  >
+                    {headerTitle}
+                  </h2>
+                  {autosaveStatus !== 'idle' && !isCompact && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
+                      <Check className="h-3 w-3 shrink-0" />
+                      {autosaveStatus === 'restored' ? 'Restauré' : 'Sauvegardé'}
+                    </span>
+                  )}
+                </div>
+                {!isCompact && isAuthenticated && senderEmail && (
+                  <p className="text-[11.5px] text-neutral-500 truncate">De : {senderEmail}</p>
                 )}
               </div>
-              {!isCompact && isAuthenticated && senderEmail && (
-                <p className="text-[11.5px] text-neutral-500 truncate">De : {senderEmail}</p>
-              )}
             </div>
           </div>
 
@@ -632,7 +752,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             </div>
 
             {/* Body */}
-            <div className="px-4 py-3 flex-1 min-h-[160px] border-t border-neutral-200 bg-white flex flex-col overflow-y-auto">
+            <div className="px-4 py-3 flex-1 min-h-[120px] border-t border-neutral-200 bg-white flex flex-col overflow-y-auto">
               <label htmlFor="compose-body" className="sr-only">
                 Corps du message
               </label>

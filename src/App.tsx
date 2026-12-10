@@ -15,6 +15,7 @@ import {
   ComposeMessagePayload,
   GmailLabelCounts,
   GmailFolder,
+  ListDensity,
 } from './types';
 import {
   generateMorningDigest,
@@ -29,17 +30,22 @@ import {
 import { ClassifiedAuthError } from './services/authError';
 import {
   fetchGmailInboxPage,
+  fetchGmailMessageFull,
+  clearGmailBodyCache,
   fetchGmailLabelCounts,
   fetchGmailAttachment,
   trashGmailMessage,
   untrashGmailMessage,
-  deleteGmailDraft,
   sendGmailMessage,
   createGmailDraft,
-  modifyGmailLabels,
-  executeListUnsubscribe,
-  markGmailMessageAsSpam,
 } from './services/gmail';
+import {
+  executeManualTrashEmails,
+  executeManualArchiveEmails,
+  executeManualRestoreEmail,
+  executeManualMarkSpamEmails,
+  executeManualUnsubscribeEmails,
+} from './services/gmailManualActions';
 import {
   mergePaginatedEmails,
   resolveSidebarCounts,
@@ -99,13 +105,14 @@ interface FolderPaginationState {
   hasLoaded: boolean;
   isLoading: boolean;
   isLoadingMore: boolean;
+  error: string | null;
 }
 
 const INITIAL_FOLDER_PAGINATION: Record<GmailFolder, FolderPaginationState> = {
-  inbox: { hasLoaded: false, isLoading: false, isLoadingMore: false },
-  drafts: { hasLoaded: false, isLoading: false, isLoadingMore: false },
-  sent: { hasLoaded: false, isLoading: false, isLoadingMore: false },
-  trash: { hasLoaded: false, isLoading: false, isLoadingMore: false },
+  inbox: { hasLoaded: false, isLoading: false, isLoadingMore: false, error: null },
+  drafts: { hasLoaded: false, isLoading: false, isLoadingMore: false, error: null },
+  sent: { hasLoaded: false, isLoading: false, isLoadingMore: false, error: null },
+  trash: { hasLoaded: false, isLoading: false, isLoadingMore: false, error: null },
 };
 
 function isGmailFolderTab(tab: SidebarTab): tab is GmailFolder {
@@ -122,6 +129,7 @@ export default function App() {
 
   // Settings & Rules state
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [previewListDensity, setPreviewListDensity] = useState<ListDensity | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
       const saved = localStorage.getItem('sift_mail_settings');
@@ -187,6 +195,8 @@ export default function App() {
   });
   const [labelCounts, setLabelCounts] = useState<GmailLabelCounts | null>(null);
   const [authNotice, setAuthNotice] = useState<ClassifiedAuthError | null>(null);
+  const [loadingBodyId, setLoadingBodyId] = useState<string | null>(null);
+  const loadingBodyIdsRef = useRef<Set<string>>(new Set());
 
   // Assistant Action Log & Undo history
   const [actions, setActions] = useState<AssistantActionRecord[]>([]);
@@ -244,7 +254,7 @@ export default function App() {
       }
       setFolderPagination((prev) => ({
         ...prev,
-        [folder]: { ...prev[folder], isLoading: true },
+        [folder]: { ...prev[folder], isLoading: true, error: null },
       }));
 
       try {
@@ -260,6 +270,7 @@ export default function App() {
             hasLoaded: true,
             isLoading: false,
             isLoadingMore: false,
+            error: null,
           },
         }));
         if (folder === 'inbox') {
@@ -274,11 +285,13 @@ export default function App() {
         }
       } catch (err: any) {
         console.error(`Failed to load Gmail folder (${folder}):`, err);
+        const errorMessage =
+          err?.message || 'Impossible de récupérer les messages de ce dossier.';
         setFolderPagination((prev) => ({
           ...prev,
-          [folder]: { ...prev[folder], isLoading: false },
+          [folder]: { ...prev[folder], isLoading: false, error: errorMessage },
         }));
-        showToast(`Erreur de synchronisation Gmail : ${err.message || 'Erreur'}`);
+        showToast(`Erreur de synchronisation Gmail : ${errorMessage}`);
       } finally {
         folderLoadingRef.current[folder] = false;
         if (shouldRefreshCounts) {
@@ -388,6 +401,9 @@ export default function App() {
 
   const handleSignOut = async () => {
     clearOfflineInboxCache(user?.uid);
+    clearGmailBodyCache();
+    loadingBodyIdsRef.current.clear();
+    setLoadingBodyId(null);
     await logout();
     setUser(null);
     setIsLiveGmail(false);
@@ -475,8 +491,10 @@ export default function App() {
   // Historical Purge (> 7 days)
   const handlePurgeOlderThan7Days = async (
     onProgress: (progress: number, count: number) => void,
-    shouldStopRef: { current: boolean }
+    shouldStopRef: { current: boolean },
+    dryRunOverride?: boolean
   ) => {
+    const effectiveDryRun = dryRunOverride ?? settings.dryRunMode;
     const sevenDaysAgo = Date.now() - 7 * 24 * 3600 * 1000;
     const oldEmails = emails.filter(
       (e) =>
@@ -500,7 +518,7 @@ export default function App() {
 
       for (const email of batch) {
         if (shouldStopRef.current) break;
-        if (!settings.dryRunMode && token && isLiveGmail) {
+        if (!effectiveDryRun && token && isLiveGmail) {
           try {
             await trashGmailMessage(token, email.id);
           } catch {}
@@ -512,10 +530,19 @@ export default function App() {
       onProgress(progress, processed);
     }
 
-    if (!settings.dryRunMode) {
-      const purgedIds = oldEmails.slice(0, processed).map((e) => e.id);
+    if (!effectiveDryRun && processed > 0) {
+      const purgedSlice = oldEmails.slice(0, processed);
+      const purgedIds = purgedSlice.map((e) => e.id);
+      const unreadPurged = purgedSlice.filter((e) => !e.isRead).length;
       setEmails((prev) =>
         prev.map((e) => (purgedIds.includes(e.id) ? { ...e, status: 'trashed' } : e))
+      );
+      setLabelCounts((prev) =>
+        applyLocalCountDelta(prev, {
+          inboxTotal: -purgedIds.length,
+          inboxUnread: -unreadPurged,
+          trashTotal: purgedIds.length,
+        })
       );
     }
   };
@@ -678,24 +705,24 @@ export default function App() {
           setActions((prev) => [record, ...prev]);
 
           const token = getCachedAccessToken();
-          if (token && isLiveGmail && !settings.dryRunMode) {
-            for (const draft of draftTargets) {
-              if (draft.gmailDraftId) {
-                deleteGmailDraft(token, draft.gmailDraftId).catch(console.error);
-              } else {
-                trashGmailMessage(token, draft.id).catch(console.error);
-              }
-            }
-            for (const email of nonDraftTargets) {
-              trashGmailMessage(token, email.id).catch(console.error);
-            }
-          }
+          const syncResult = await executeManualTrashEmails(targetEmails, {
+            accessToken: token,
+            isLiveGmail,
+            dryRunMode: settings.dryRunMode,
+          }).catch((err) => {
+            console.error('Manual Gmail trash failed:', err);
+            return { syncedWithGmail: false, simulated: false as const };
+          });
 
-          showToast(
-            allDrafts
-              ? `${draftTargets.length} brouillon(s) supprimé(s).`
-              : `${emailIds.length} message(s) déplacé(s) dans la Corbeille.`
-          );
+          if (syncResult.simulated && syncResult.simulationNotice) {
+            showToast(syncResult.simulationNotice);
+          } else {
+            showToast(
+              allDrafts
+                ? `${draftTargets.length} brouillon(s) supprimé(s).`
+                : `${emailIds.length} message(s) déplacé(s) dans la Corbeille.`
+            );
+          }
         },
       });
     },
@@ -736,13 +763,6 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
-          if (group.listUnsubscribeHeader && !settings.dryRunMode) {
-            await executeListUnsubscribe(
-              group.listUnsubscribeHeader,
-              group.listUnsubscribePostHeader
-            );
-          }
-
           setEmails((prev) =>
             prev.map((e) => (targetIds.includes(e.id) ? { ...e, status: 'archived' } : e))
           );
@@ -768,15 +788,27 @@ export default function App() {
           setActions((prev) => [record, ...prev]);
 
           const token = getCachedAccessToken();
-          if (token && isLiveGmail && !settings.dryRunMode) {
-            for (const id of targetIds) {
-              modifyGmailLabels(token, id, [], ['INBOX']).catch(console.error);
+          const syncResult = await executeManualUnsubscribeEmails(
+            targetIds,
+            group.listUnsubscribeHeader,
+            group.listUnsubscribePostHeader,
+            {
+              accessToken: token,
+              isLiveGmail,
+              dryRunMode: settings.dryRunMode,
             }
-          }
+          ).catch((err) => {
+            console.error('Manual Gmail unsubscribe failed:', err);
+            return { syncedWithGmail: false, simulated: false as const };
+          });
 
-          showToast(
-            `Désabonné de ${group.senderName} (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} archivé${targetIds.length > 1 ? 's' : ''}).`
-          );
+          if (syncResult.simulated && syncResult.simulationNotice) {
+            showToast(syncResult.simulationNotice);
+          } else {
+            showToast(
+              `Désabonné de ${group.senderName} (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} archivé${targetIds.length > 1 ? 's' : ''}).`
+            );
+          }
         },
       });
     },
@@ -845,17 +877,22 @@ export default function App() {
           setActions((prev) => [record, ...prev]);
 
           const token = getCachedAccessToken();
-          if (token && isLiveGmail && !settings.dryRunMode) {
-            for (const id of targetIds) {
-              markGmailMessageAsSpam(token, id).catch(() =>
-                trashGmailMessage(token, id).catch(console.error)
-              );
-            }
-          }
+          const syncResult = await executeManualMarkSpamEmails(targetIds, {
+            accessToken: token,
+            isLiveGmail,
+            dryRunMode: settings.dryRunMode,
+          }).catch((err) => {
+            console.error('Manual Gmail spam failed:', err);
+            return { syncedWithGmail: false, simulated: false as const };
+          });
 
-          showToast(
-            `${group.senderName} signalé comme spam (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} supprimé${targetIds.length > 1 ? 's' : ''}).`
-          );
+          if (syncResult.simulated && syncResult.simulationNotice) {
+            showToast(syncResult.simulationNotice);
+          } else {
+            showToast(
+              `${group.senderName} signalé comme spam (${targetIds.length} message${targetIds.length > 1 ? 's' : ''} supprimé${targetIds.length > 1 ? 's' : ''}).`
+            );
+          }
         },
       });
     },
@@ -863,7 +900,7 @@ export default function App() {
   );
 
   const handleRestoreFromTrash = useCallback(
-    (emailId: string) => {
+    async (emailId: string) => {
       const target = emails.find((e) => e.id === emailId);
       setEmails((prev) =>
         prev.map((e) => (e.id === emailId ? { ...e, status: 'inbox' } : e))
@@ -878,10 +915,19 @@ export default function App() {
         );
       }
       const token = getCachedAccessToken();
-      if (token && isLiveGmail && !settings.dryRunMode) {
-        untrashGmailMessage(token, emailId).catch(console.error);
+      const syncResult = await executeManualRestoreEmail(emailId, {
+        accessToken: token,
+        isLiveGmail,
+        dryRunMode: settings.dryRunMode,
+      }).catch((err) => {
+        console.error('Manual Gmail restore failed:', err);
+        return { syncedWithGmail: false, simulated: false as const };
+      });
+      if (syncResult.simulated && syncResult.simulationNotice) {
+        showToast(syncResult.simulationNotice);
+      } else {
+        showToast('Message restauré dans la boîte de réception.');
       }
-      showToast('Message restauré dans la boîte de réception.');
     },
     [emails, isLiveGmail, settings.dryRunMode, showToast]
   );
@@ -940,13 +986,22 @@ export default function App() {
       setActions((prev) => [record, ...prev]);
 
       const token = getCachedAccessToken();
-      if (token && isLiveGmail && !settings.dryRunMode) {
-        for (const id of emailIds) {
-          modifyGmailLabels(token, id, [], ['INBOX']).catch(console.error);
-        }
-      }
-
-      showToast(`${emailIds.length} message(s) archivé(s).`);
+      executeManualArchiveEmails(emailIds, {
+        accessToken: token,
+        isLiveGmail,
+        dryRunMode: settings.dryRunMode,
+      })
+        .then((syncResult) => {
+          if (syncResult.simulated && syncResult.simulationNotice) {
+            showToast(syncResult.simulationNotice);
+          } else {
+            showToast(`${emailIds.length} message(s) archivé(s).`);
+          }
+        })
+        .catch((err) => {
+          console.error('Manual Gmail archive failed:', err);
+          showToast(`${emailIds.length} message(s) archivé(s).`);
+        });
     },
     [emails, isLiveGmail, settings.dryRunMode, showToast, detailEmail]
   );
@@ -1176,26 +1231,25 @@ export default function App() {
     showToast(`Action annulée : ${action.title}`);
   };
 
-  // Reset selected row when changing tab and lazy-load Gmail folder if not loaded yet
-  const handleTabChange = useCallback(
-    (tab: SidebarTab) => {
-      setActiveTab(tab);
-      setSelectedIndex(-1);
-      setDetailEmail(null);
-      if (
-        isLiveGmail &&
-        isGmailFolderTab(tab) &&
-        !folderPagination[tab].hasLoaded &&
-        !folderPagination[tab].isLoading
-      ) {
-        loadGmailFolder(tab, undefined, undefined, {
-          refreshCounts: false,
-          silentToast: true,
-        });
-      }
-    },
-    [isLiveGmail, folderPagination, loadGmailFolder]
-  );
+  // Automatically fetch Drafts, Sent, or Trash on first click while connected to Gmail
+  useEffect(() => {
+    if (!isLiveGmail) return;
+    if (activeTab !== 'drafts' && activeTab !== 'sent' && activeTab !== 'trash') return;
+    const state = folderPagination[activeTab];
+    if (!state.hasLoaded && !state.isLoading && !state.error) {
+      loadGmailFolder(activeTab, undefined, undefined, {
+        refreshCounts: false,
+        silentToast: true,
+      });
+    }
+  }, [activeTab, isLiveGmail, folderPagination, loadGmailFolder]);
+
+  // Reset selected row when changing tab
+  const handleTabChange = useCallback((tab: SidebarTab) => {
+    setActiveTab(tab);
+    setSelectedIndex(-1);
+    setDetailEmail(null);
+  }, []);
 
   const handleCategoryChange = useCallback((cat: string) => {
     setCategoryFilter(cat);
@@ -1371,6 +1425,83 @@ export default function App() {
   const currentSelectedEmail =
     selectedIndex >= 0 ? displayedEmails[selectedIndex] || null : null;
 
+  // Lazy-load full MIME body + attachments on open (with in-memory cache in gmail.ts)
+  const openedEmailForBody = currentSelectedEmail || detailEmail;
+  useEffect(() => {
+    if (!isLiveGmail || !openedEmailForBody || openedEmailForBody.isBodyLoaded) return;
+    const accessToken = getCachedAccessToken();
+    if (!accessToken) return;
+    const targetId = openedEmailForBody.id;
+    if (loadingBodyIdsRef.current.has(targetId)) return;
+
+    let cancelled = false;
+    loadingBodyIdsRef.current.add(targetId);
+    setLoadingBodyId(targetId);
+
+    fetchGmailMessageFull(accessToken, targetId, openedEmailForBody.gmailDraftId)
+      .then((full) => {
+        if (cancelled) return;
+        setEmails((prev) =>
+          prev.map((e) =>
+            e.id === targetId
+              ? {
+                  ...e,
+                  body: full.body || e.body,
+                  attachments: full.attachments ?? e.attachments,
+                  rfcMessageId: full.rfcMessageId || e.rfcMessageId,
+                  references: full.references || e.references,
+                  isBodyLoaded: true,
+                }
+              : e
+          )
+        );
+        setDetailEmail((prev) =>
+          prev && prev.id === targetId
+            ? {
+                ...prev,
+                body: full.body || prev.body,
+                attachments: full.attachments ?? prev.attachments,
+                rfcMessageId: full.rfcMessageId || prev.rfcMessageId,
+                references: full.references || prev.references,
+                isBodyLoaded: true,
+              }
+            : prev
+        );
+      })
+      .catch((err) => {
+        console.warn(`Failed to load full message body (${targetId}):`, err);
+      })
+      .finally(() => {
+        loadingBodyIdsRef.current.delete(targetId);
+        if (!cancelled) {
+          setLoadingBodyId((curr) => (curr === targetId ? null : curr));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLiveGmail, openedEmailForBody]);
+
+  // Right-side drawer openers (mutually exclusive, never closing ComposeModal at z-50)
+  const openSettingsDrawer = useCallback(() => {
+    setIsLogOpen(false);
+    setIsShortcutsOpen(false);
+    setIsSettingsOpen(true);
+  }, []);
+
+  const openActivityLogDrawer = useCallback(() => {
+    setIsSettingsOpen(false);
+    setIsShortcutsOpen(false);
+    setIsLogOpen(true);
+  }, []);
+
+  const openShortcutsDrawer = useCallback(() => {
+    setIsSettingsOpen(false);
+    setIsLogOpen(false);
+    setIsShortcutsOpen(true);
+  }, []);
+
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -1378,6 +1509,7 @@ export default function App() {
       const isInput =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
         (target instanceof HTMLElement &&
           (target.isContentEditable || target.getAttribute('contenteditable') === 'true'));
 
@@ -1386,7 +1518,7 @@ export default function App() {
         return;
       }
 
-      if (confirmModal.isOpen || isSettingsOpen) return;
+      if (confirmModal.isOpen || isSettingsOpen || isLogOpen) return;
 
       const hasTextSelection = Boolean(window.getSelection?.()?.toString().trim());
       const action = resolveGlobalShortcut({
@@ -1399,9 +1531,16 @@ export default function App() {
       });
       if (!action) return;
 
+      // While the shortcuts drawer is open, only ? (toggle) and Escape (close) are active
+      if (isShortcutsOpen && action !== 'toggle_shortcuts' && action !== 'escape') {
+        return;
+      }
+
       switch (action) {
         case 'toggle_shortcuts':
           e.preventDefault();
+          setIsSettingsOpen(false);
+          setIsLogOpen(false);
           setIsShortcutsOpen((prev) => !prev);
           return;
         case 'compose_new':
@@ -1463,6 +1602,7 @@ export default function App() {
     currentSelectedEmail,
     confirmModal.isOpen,
     isSettingsOpen,
+    isLogOpen,
     isComposeOpen,
     isShortcutsOpen,
     searchQuery,
@@ -1470,7 +1610,7 @@ export default function App() {
     requestTrashEmails,
   ]);
 
-  const userName = user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || '';
+  const userName = user?.displayName?.trim().split(/\s+/)[0] || '';
   const digest = useMemo(
     () => generateMorningDigest(emails, userName),
     [emails, userName]
@@ -1486,9 +1626,9 @@ export default function App() {
         onSignOut={handleSignOut}
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
-        onOpenActivityLog={() => setIsLogOpen(true)}
+        onOpenActivityLog={openActivityLogDrawer}
         actionCount={actions.filter((a) => !a.isUndone).length}
-        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        onOpenShortcuts={openShortcutsDrawer}
         activeTab={activeTab}
         onTabChange={handleTabChange}
         onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
@@ -1562,7 +1702,7 @@ export default function App() {
           minutesSaved={digest.minutesSaved}
           onRunAiSort={handleRunAiSort}
           onComposeNew={() => setIsComposeOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={openSettingsDrawer}
           aiSortStatus={aiSortStatus}
           onDismissAiSortStatus={() =>
             setAiSortStatus({
@@ -1620,7 +1760,7 @@ export default function App() {
                 onSignIn={handleSignIn}
                 onBulkCleanJunk={() => handleTabChange('cleanup')}
                 junkCount={newsletterCount + spamCount}
-                density={settings.listDensity || 'comfortable'}
+                density={previewListDensity ?? settings.listDensity ?? 'comfortable'}
                 isReaderOpen={Boolean(currentSelectedEmail)}
                 gmailMessagesTotal={getFolderGmailTotal(
                   isGmailFolderTab(activeTab) ? activeTab : 'inbox',
@@ -1629,6 +1769,16 @@ export default function App() {
                 isLoadingFolder={
                   folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox'].isLoading
                 }
+                folderError={
+                  folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox'].error
+                }
+                onRetryLoadFolder={() => {
+                  const targetFolder = isGmailFolderTab(activeTab) ? activeTab : 'inbox';
+                  loadGmailFolder(targetFolder, undefined, searchQuery || undefined, {
+                    refreshCounts: false,
+                    silentToast: true,
+                  });
+                }}
                 hasMore={Boolean(
                   isLiveGmail &&
                     folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox']
@@ -1666,6 +1816,7 @@ export default function App() {
                     onSendReply={requestSendReply}
                     onSaveDraft={handleSaveDraft}
                     onDownloadAttachment={handleDownloadAttachment}
+                    isBodyLoading={loadingBodyId === currentSelectedEmail.id}
                     showToast={showToast}
                   />
                 </div>
@@ -1789,6 +1940,7 @@ export default function App() {
         onTrash={(id) => requestTrashEmails([id])}
         onArchive={(id) => handleSingleArchive(id)}
         onDownloadAttachment={handleDownloadAttachment}
+        isBodyLoading={Boolean(detailEmail && loadingBodyId === detailEmail.id)}
       />
 
       {/* Mobile Quick Compose FAB */}
@@ -1829,9 +1981,16 @@ export default function App() {
       {/* Settings Modal */}
       <SettingsModal
         isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+        onClose={() => {
+          setPreviewListDensity(null);
+          setIsSettingsOpen(false);
+        }}
         settings={settings}
-        onSaveSettings={setSettings}
+        onSaveSettings={(next) => {
+          setPreviewListDensity(null);
+          setSettings(next);
+        }}
+        onPreviewDensityChange={setPreviewListDensity}
         onRunPurgeOlderThan7Days={handlePurgeOlderThan7Days}
         showToast={showToast}
       />

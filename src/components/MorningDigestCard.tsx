@@ -238,7 +238,7 @@ export const MorningDigestCard: React.FC<MorningDigestCardProps> = ({
 
         {digest.actionItems.length === 0 ? (
           <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-6 text-center text-[13px] text-neutral-500">
-            Aucun point en attente, boîte à jour.
+            Aucun point en attente, votre boîte est à jour.
           </div>
         ) : (
           <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 overflow-hidden">

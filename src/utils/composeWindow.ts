@@ -3,12 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export type ComposeWindowSize = 'compact' | 'normal' | 'expanded';
+export type ComposeWindowSize = 'compact' | 'normal' | 'expanded' | 'custom';
+export type OpenComposeWindowSize = 'normal' | 'expanded' | 'custom';
 
 export interface WindowPosition {
   x: number;
   y: number;
 }
+
+export interface ComposeDimensions {
+  width: number;
+  height: number;
+}
+
+export const COMPOSE_MIN_WIDTH = 380;
+export const COMPOSE_MIN_HEIGHT = 320;
+export const COMPOSE_MAX_WIDTH_RATIO = 0.92;
+export const COMPOSE_MAX_HEIGHT_RATIO = 0.85;
 
 /**
  * Clamps a floating compose window's top-left (x, y) coordinates so it always
@@ -43,18 +54,45 @@ export function clampComposePosition(params: {
 }
 
 /**
+ * Clamps free-resized compose window dimensions between:
+ * - width: 380px .. 92vw
+ * - height: 320px .. 85vh
+ */
+export function clampComposeDimensions(params: {
+  width: number;
+  height: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}): ComposeDimensions {
+  const { width, height, viewportWidth, viewportHeight } = params;
+  const maxWidth = Math.max(
+    COMPOSE_MIN_WIDTH,
+    Math.floor(viewportWidth * COMPOSE_MAX_WIDTH_RATIO)
+  );
+  const maxHeight = Math.max(
+    COMPOSE_MIN_HEIGHT,
+    Math.floor(viewportHeight * COMPOSE_MAX_HEIGHT_RATIO)
+  );
+
+  return {
+    width: Math.round(Math.min(Math.max(COMPOSE_MIN_WIDTH, width), maxWidth)),
+    height: Math.round(Math.min(Math.max(COMPOSE_MIN_HEIGHT, height), maxHeight)),
+  };
+}
+
+/**
  * Computes the next ComposeWindowSize when toggling between Normal and Expanded,
- * or toggling Compact mode.
+ * or toggling Compact mode (preserving Custom size when collapsing & reopening).
  */
 export function toggleExpandComposeSize(
   current: ComposeWindowSize
-): ComposeWindowSize {
+): 'normal' | 'expanded' {
   return current === 'expanded' ? 'normal' : 'expanded';
 }
 
 export function toggleCompactComposeSize(
   current: ComposeWindowSize,
-  lastOpenSize: 'normal' | 'expanded' = 'normal'
+  lastOpenSize: OpenComposeWindowSize = 'normal'
 ): ComposeWindowSize {
   return current === 'compact' ? lastOpenSize : 'compact';
 }

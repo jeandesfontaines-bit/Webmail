@@ -71,7 +71,7 @@ export function classifyEmail(
       priority: 'low',
       spamConfidence: 0.95,
       suggestedAction: 'delete',
-      actionReason: 'Flagged as high-confidence spam / unsolicited solicitation',
+      actionReason: 'Détecté comme spam ou sollicitation indésirable',
     };
   }
 
@@ -158,7 +158,7 @@ export function classifyEmail(
       priority: 'low',
       spamConfidence: 0.1,
       suggestedAction: 'archive',
-      actionReason: 'Marketing promotion, commercial offer, or newsletter',
+      actionReason: 'Offre commerciale, promotion ou newsletter',
     };
   }
 
@@ -202,7 +202,7 @@ export function classifyEmail(
       priority: 'fyi',
       spamConfidence: 0.05,
       suggestedAction: 'archive',
-      actionReason: 'Automated receipt, platform alert, or transactional notification',
+      actionReason: 'Reçu automatique, alerte de service ou notification',
     };
   }
 
@@ -268,7 +268,7 @@ export function classifyEmail(
       priority: 'urgent',
       spamConfidence: 0.02,
       suggestedAction: needsReply ? 'reply' : 'review',
-      actionReason: 'Critical personal/business timeline or approval required',
+      actionReason: 'Échéance critique ou validation requise',
     };
   }
 
@@ -278,7 +278,7 @@ export function classifyEmail(
       priority: 'action_needed',
       spamConfidence: 0.03,
       suggestedAction: 'reply',
-      actionReason: 'Direct personal inquiry awaiting your response',
+      actionReason: 'Message direct en attente de votre réponse',
     };
   }
 
@@ -288,7 +288,7 @@ export function classifyEmail(
     priority: 'fyi',
     spamConfidence: 0.04,
     suggestedAction: 'review',
-    actionReason: 'General correspondence',
+    actionReason: 'Correspondance générale',
   };
 }
 
@@ -353,7 +353,7 @@ export function generateMorningDigest(
     );
   }
   if (keyHighlights.length === 0) {
-    keyHighlights.push('Aucun point en attente, boîte à jour.');
+    keyHighlights.push('Aucun point en attente, votre boîte est à jour.');
   }
 
   const actionItems = urgentEmails.slice(0, 5).map((e) => {
@@ -375,7 +375,8 @@ export function generateMorningDigest(
   const hour = now.getHours();
   const timeOfDay =
     hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
-  const greeting = userName ? `${timeOfDay} ${userName}` : timeOfDay;
+  const cleanName = userName?.trim() || '';
+  const greeting = cleanName ? `${timeOfDay} ${cleanName}` : timeOfDay;
 
   return {
     greeting,
@@ -551,10 +552,10 @@ export function executeActModeSweep(
 
   const record: AssistantActionRecord = {
     id: `act-${Date.now()}`,
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
     type: 'trash_spam',
-    title: `Auto-cleaned ${trashedIds.length} spam message${trashedIds.length === 1 ? '' : 's'}`,
-    details: `Moved obvious spam and fraudulent solicitations to Trash safely.`,
+    title: `Nettoyage automatique de ${trashedIds.length} spam${trashedIds.length > 1 ? 's' : ''}`,
+    details: 'Messages indésirables déplacés vers la Corbeille.',
     targetEmailIds: trashedIds,
     isUndone: false,
     canUndo: trashedIds.length > 0,

@@ -13,9 +13,11 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onSaveSettings: (newSettings: AppSettings) => void;
+  onPreviewDensityChange?: (density: ListDensity | null) => void;
   onRunPurgeOlderThan7Days: (
     onProgress: (progress: number, count: number) => void,
-    shouldStopRef: { current: boolean }
+    shouldStopRef: { current: boolean },
+    dryRunOverride?: boolean
   ) => Promise<void>;
   showToast: (msg: string) => void;
 }
@@ -25,6 +27,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onSaveSettings,
+  onPreviewDensityChange,
   onRunPurgeOlderThan7Days,
   showToast,
 }) => {
@@ -45,6 +48,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [purgeProgress, setPurgeProgress] = useState<number>(0);
   const [purgedCount, setPurgedCount] = useState<number>(0);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+  const [showPurgeConfirm, setShowPurgeConfirm] = useState<boolean>(false);
   const shouldStopPurgeRef = React.useRef<boolean>(false);
 
   // Smooth slide-in / slide-out drawer transition (200ms)
@@ -75,6 +79,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setWhitelistInput('');
       setDomainInput('');
       setShowDiscardConfirm(false);
+      setShowPurgeConfirm(false);
     }
   }, [isOpen, settings]);
 
@@ -104,21 +109,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (hasUnsavedChanges) {
       setShowDiscardConfirm(true);
     } else {
+      onPreviewDensityChange?.(null);
       onClose();
     }
-  }, [hasUnsavedChanges, onClose]);
+  }, [hasUnsavedChanges, onClose, onPreviewDensityChange]);
 
   useEffect(() => {
-    if (!isOpen || showDiscardConfirm) return;
+    if (!isOpen || showDiscardConfirm || showPurgeConfirm) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement ||
+          (active instanceof HTMLElement && active.isContentEditable)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          active.blur();
+          return;
+        }
         e.preventDefault();
+        e.stopPropagation();
         requestClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, showDiscardConfirm, requestClose]);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, showDiscardConfirm, showPurgeConfirm, requestClose]);
 
   if (!shouldRender) return null;
 
@@ -189,6 +208,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setCustomRules(customRules.filter((r) => r.id !== id));
   };
 
+  const handleSelectDensity = (next: ListDensity) => {
+    setListDensity(next);
+    onPreviewDensityChange?.(next);
+  };
+
   const handleSave = () => {
     onSaveSettings({
       dryRunMode,
@@ -197,6 +221,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       whitelist,
       customRules,
     });
+    onPreviewDensityChange?.(null);
     showToast('Paramètres et règles enregistrés.');
     onClose();
   };
@@ -209,12 +234,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     let finalCount = 0;
     try {
-      await onRunPurgeOlderThan7Days((progress, count) => {
-        finalCount = count;
-        setPurgeProgress(progress);
-        setPurgedCount(count);
-      }, shouldStopPurgeRef);
-      showToast(`Purge terminée : ${finalCount} message(s) traité(s).`);
+      await onRunPurgeOlderThan7Days(
+        (progress, count) => {
+          finalCount = count;
+          setPurgeProgress(progress);
+          setPurgedCount(count);
+        },
+        shouldStopPurgeRef,
+        dryRunMode
+      );
+      showToast(
+        dryRunMode
+          ? `Simulation de purge terminée : ${finalCount} message(s) identifié(s) (Gmail non modifié).`
+          : `Purge terminée : ${finalCount} message(s) traité(s).`
+      );
     } catch (err: any) {
       showToast(`Erreur lors de la purge : ${err.message || 'Erreur'}`);
     } finally {
@@ -293,7 +326,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   aria-pressed={listDensity === 'comfortable'}
-                  onClick={() => setListDensity('comfortable')}
+                  onClick={() => handleSelectDensity('comfortable')}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                     listDensity === 'comfortable'
                       ? 'bg-blue-600 text-white'
@@ -305,7 +338,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   aria-pressed={listDensity === 'compact'}
-                  onClick={() => setListDensity('compact')}
+                  onClick={() => handleSelectDensity('compact')}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                     listDensity === 'compact'
                       ? 'bg-blue-600 text-white'
@@ -329,7 +362,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>Mode Test (Dry-Run)</span>
               </div>
               <p className="mt-1 text-xs text-neutral-500 leading-relaxed">
-                Prévisualise le tri sans supprimer ni archiver vos messages dans Gmail.
+                Ne concerne que le tri automatique. Vos actions manuelles agissent toujours sur Gmail.
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
@@ -488,27 +521,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
-          {/* Historical Purge */}
-          <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-3">
-            <div>
-              <div className="font-semibold text-rose-950">
-                Purge de l&apos;historique (&gt; 7 jours)
+          {/* Historical Purge (clearly separated dangerous action at bottom) */}
+          <div className="pt-4 border-t border-neutral-200">
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-3">
+              <div>
+                <div className="font-semibold text-rose-950">
+                  Purge de l&apos;historique (&gt; 7 jours)
+                </div>
+                <p className="mt-0.5 text-xs text-rose-800/80 leading-relaxed">
+                  Nettoie par lots les anciens messages non prioritaires
+                  {dryRunMode ? ' (simulation active en Mode Test).' : '.'}
+                </p>
               </div>
-              <p className="mt-0.5 text-xs text-rose-800/80 leading-relaxed">
-                Nettoie par lots les anciens messages non prioritaires.
-              </p>
-            </div>
 
-            {!isPurging ? (
-              <button
-                type="button"
-                onClick={handleStartPurge}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold px-3.5 py-2 transition-colors"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>Lancer la purge</span>
-              </button>
-            ) : (
+              {!isPurging ? (
+                <button
+                  type="button"
+                  onClick={() => setShowPurgeConfirm(true)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold px-3.5 py-2 transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Lancer la purge</span>
+                </button>
+              ) : (
               <button
                 type="button"
                 onClick={handleStopPurge}
@@ -519,20 +554,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             )}
 
-            {isPurging && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs tabular-nums text-rose-900 font-medium">
-                  <span>Progression : {purgeProgress}%</span>
-                  <span>{purgedCount} traités</span>
+              {isPurging && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs tabular-nums text-rose-900 font-medium">
+                    <span>Progression : {purgeProgress}%</span>
+                    <span>{purgedCount} traités</span>
+                  </div>
+                  <div className="h-2 w-full bg-rose-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-rose-600 transition-all duration-200"
+                      style={{ width: `${purgeProgress}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 w-full bg-rose-200 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-rose-600 transition-all duration-200"
-                    style={{ width: `${purgeProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
 
@@ -565,9 +601,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         type="warning"
         onConfirm={() => {
           setShowDiscardConfirm(false);
+          onPreviewDensityChange?.(null);
           onClose();
         }}
         onCancel={() => setShowDiscardConfirm(false)}
+      />
+
+      {/* Historical Purge Confirmation Guard */}
+      <ConfirmModal
+        isOpen={showPurgeConfirm}
+        title="Lancer la purge de l'historique ?"
+        message={
+          dryRunMode
+            ? 'Mode Test (Dry-Run) actif : la purge va simuler le traitement des anciens messages non prioritaires (> 7 jours) sans modifier votre boîte Gmail.'
+            : 'Les anciens messages non prioritaires (> 7 jours) seront déplacés vers la Corbeille dans Gmail. Vous pourrez les restaurer depuis la Corbeille.'
+        }
+        confirmLabel={dryRunMode ? 'Simuler la purge' : 'Lancer la purge'}
+        cancelLabel="Annuler"
+        type={dryRunMode ? 'warning' : 'danger'}
+        onConfirm={() => {
+          setShowPurgeConfirm(false);
+          void handleStartPurge();
+        }}
+        onCancel={() => setShowPurgeConfirm(false)}
       />
     </>
   );

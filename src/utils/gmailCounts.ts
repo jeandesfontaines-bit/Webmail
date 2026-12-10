@@ -116,7 +116,7 @@ export function getFolderGmailTotal(
   if (!labelCounts) return null;
   switch (folder) {
     case 'inbox':
-      return labelCounts.profileMessagesTotal;
+      return labelCounts.inboxTotal;
     case 'trash':
       return labelCounts.trashTotal;
     case 'drafts':
@@ -280,7 +280,7 @@ export function resolveSidebarCounts(params: {
 
   return {
     allMessagesTotal: labelCounts
-      ? labelCounts.profileMessagesTotal
+      ? labelCounts.inboxTotal
       : localCounts.inboxTotal,
     inboxUnread: labelCounts ? labelCounts.inboxUnread : localCounts.inboxUnread,
     trashTotal: labelCounts ? labelCounts.trashTotal : localCounts.trashTotal,

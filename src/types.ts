@@ -29,6 +29,7 @@ export interface EmailMessage {
   subject: string;
   snippet: string;
   body: string;
+  isBodyLoaded?: boolean;
   date: string; // ISO date string
   isRead: boolean;
   isStarred: boolean;

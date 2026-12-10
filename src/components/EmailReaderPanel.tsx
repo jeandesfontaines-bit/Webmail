@@ -33,6 +33,7 @@ import {
   ImageOff,
   Tag,
   X,
+  Loader2,
 } from 'lucide-react';
 
 interface EmailReaderPanelProps {
@@ -48,6 +49,7 @@ interface EmailReaderPanelProps {
   onSaveDraft: (emailId: string, replyText: string) => void;
   onDownloadAttachment?: (emailId: string, attachment: EmailAttachment) => Promise<void>;
   onClose?: () => void;
+  isBodyLoading?: boolean;
   showToast: (msg: string) => void;
 }
 
@@ -64,6 +66,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
   onSaveDraft,
   onDownloadAttachment,
   onClose,
+  isBodyLoading = false,
   showToast,
 }) => {
   const [tone, setTone] = useState<'concise' | 'professional' | 'friendly' | 'custom'>('concise');
@@ -154,7 +157,7 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
       {/* Top Sticky Toolbar: Neutral text+icon category cues + clean icon actions */}
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-4 lg:px-6 py-2.5 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
-          {badges.length > 0 ? (
+          {email.status === 'inbox' && badges.length > 0 ? (
             badges.map((badge) => (
               <span
                 key={badge.label}
@@ -170,16 +173,26 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
                 <span>{badge.label}</span>
               </span>
             ))
-          ) : (
+          ) : email.status === 'inbox' ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500">
               <Tag className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
               <span>{fallbackCategory.label}</span>
             </span>
-          )}
+          ) : null}
 
           {email.status === 'trashed' && (
-            <span className="text-xs font-medium text-neutral-400">
+            <span className="text-xs font-medium text-neutral-500">
               Dans la corbeille
+            </span>
+          )}
+          {email.status === 'sent' && (
+            <span className="text-xs font-medium text-neutral-500">
+              Envoyé
+            </span>
+          )}
+          {email.status === 'draft' && (
+            <span className="text-xs font-medium text-neutral-500">
+              Brouillon
             </span>
           )}
         </div>
@@ -357,6 +370,16 @@ export const EmailReaderPanel: React.FC<EmailReaderPanelProps> = ({
 
         {/* Full-Width Message Body (primary reading area) */}
         <div className="mt-5 flex-1 min-h-[280px] w-full flex flex-col">
+          {isBodyLoading && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 inline-flex items-center gap-2 text-xs text-neutral-500"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0" />
+              <span>Chargement du contenu complet...</span>
+            </div>
+          )}
           {email.body && isHtmlEmail(email.body) ? (
             (() => {
               const remoteImageCount = countRemoteImages(email.body);

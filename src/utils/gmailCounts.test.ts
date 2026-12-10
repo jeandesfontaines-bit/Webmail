@@ -147,22 +147,22 @@ test('formatListCountLabel formats "X chargés sur Y" during pagination and "Y m
     formatListCountLabel({
       displayedCount: 40,
       loadedInboxCount: 40,
-      gmailMessagesTotal: 1248,
+      gmailMessagesTotal: 1051,
       hasMore: true,
       isUnfilteredAllInbox: true,
     }),
-    '40 chargés sur 1 248'
+    '40 chargés sur 1 051'
   );
 
   assert.equal(
     formatListCountLabel({
-      displayedCount: 1248,
-      loadedInboxCount: 1248,
-      gmailMessagesTotal: 1248,
+      displayedCount: 1051,
+      loadedInboxCount: 1051,
+      gmailMessagesTotal: 1051,
       hasMore: false,
       isUnfilteredAllInbox: true,
     }),
-    '1 248 messages'
+    '1 051 messages'
   );
 
   // Filtered view or search shows filtered displayedCount
@@ -170,7 +170,7 @@ test('formatListCountLabel formats "X chargés sur Y" during pagination and "Y m
     formatListCountLabel({
       displayedCount: 3,
       loadedInboxCount: 40,
-      gmailMessagesTotal: 1248,
+      gmailMessagesTotal: 1051,
       hasMore: true,
       isUnfilteredAllInbox: false,
     }),
@@ -208,7 +208,7 @@ test('resolveSidebarCounts uses real Gmail labelCounts and hides AI category cou
     localCounts,
     hasCompletedAiSort: false,
   });
-  assert.equal(beforeSort.allMessagesTotal, 3400);
+  assert.equal(beforeSort.allMessagesTotal, 420);
   assert.equal(beforeSort.inboxUnread, 31);
   assert.equal(beforeSort.trashTotal, 12);
   assert.equal(beforeSort.draftTotal, 4);
@@ -290,7 +290,7 @@ test('getFolderEmailStatus, getFolderGmailTotal, and replaceFolderEmails preserv
   assert.equal(getFolderGmailTotal('trash', counts), 14);
   assert.equal(getFolderGmailTotal('drafts', counts), 3);
   assert.equal(getFolderGmailTotal('sent', counts), 88);
-  assert.equal(getFolderGmailTotal('inbox', counts), 500);
+  assert.equal(getFolderGmailTotal('inbox', counts), 120);
 
   const inboxMsg = { ...makeEmail('i1'), status: 'inbox' as const };
   const oldTrashMsg = { ...makeEmail('t1'), status: 'trashed' as const };

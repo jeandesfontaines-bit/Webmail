@@ -53,6 +53,8 @@ interface InboxListViewProps {
   isReaderOpen?: boolean;
   gmailMessagesTotal?: number | null;
   isLoadingFolder?: boolean;
+  folderError?: string | null;
+  onRetryLoadFolder?: () => void;
   hasMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
@@ -112,6 +114,8 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       isReaderOpen = false,
       gmailMessagesTotal = null,
       isLoadingFolder = false,
+      folderError = null,
+      onRetryLoadFolder,
       hasMore = false,
       isLoadingMore = false,
       onLoadMore,
@@ -216,11 +220,12 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       isLoadingFolder,
     });
     const expectingFolderMessages = Boolean(
-      isLoadingFolder ||
-        (isAuthenticated &&
-          isUnfilteredFolderView &&
-          typeof gmailMessagesTotal === 'number' &&
-          gmailMessagesTotal > 0)
+      !folderError &&
+        (isLoadingFolder ||
+          (isAuthenticated &&
+            isUnfilteredFolderView &&
+            typeof gmailMessagesTotal === 'number' &&
+            gmailMessagesTotal > 0))
     );
 
     return (
@@ -278,7 +283,28 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
         {/* Email Rows or Empty / Loading State */}
         {emails.length === 0 ? (
           <div className="py-16 px-6 text-center max-w-sm mx-auto my-auto">
-            {expectingFolderMessages ? (
+            {folderError ? (
+              <div role="alert" className="flex flex-col items-center">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-rose-600 mb-3">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+                <h2 className="text-sm font-semibold text-neutral-900">
+                  Erreur de chargement
+                </h2>
+                <p className="mt-1 text-[13px] text-neutral-500 mb-4 leading-relaxed">
+                  {folderError}
+                </p>
+                {onRetryLoadFolder && (
+                  <button
+                    type="button"
+                    onClick={onRetryLoadFolder}
+                    className="inline-flex items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-[13px] font-semibold text-white transition-colors"
+                  >
+                    Réessayer
+                  </button>
+                )}
+              </div>
+            ) : expectingFolderMessages ? (
               <div role="status" aria-live="polite" className="flex flex-col items-center">
                 <Loader2 className="h-6 w-6 animate-spin text-blue-600 mb-3" />
                 <h2 className="text-sm font-semibold text-neutral-900">

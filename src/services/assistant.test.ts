@@ -133,20 +133,45 @@ test('generateMorningDigest produces highlights and time calculations', () => {
   assert.equal(digest.actionItems[0].sender, 'Sarah Lin');
 });
 
-test('generateMorningDigest uses French greetings by time of day and clean empty state', () => {
-  const morning = generateMorningDigest([], 'Jean', new Date('2026-05-01T09:15:00'));
-  assert.equal(morning.greeting, 'Bonjour Jean');
-  assert.equal(morning.minutesSaved, 0);
-  assert.deepEqual(morning.keyHighlights, ['Aucun point en attente, boîte à jour.']);
+test('generateMorningDigest uses French greetings across all 3 time bands with and without first name', () => {
+  const morningDate = new Date('2026-05-01T09:15:00');
+  const afternoonDate = new Date('2026-05-01T14:30:00');
+  const eveningDate = new Date('2026-05-01T20:00:00');
 
-  const afternoon = generateMorningDigest([], 'Jean', new Date('2026-05-01T14:30:00'));
-  assert.equal(afternoon.greeting, 'Bon après-midi Jean');
+  // With first name
+  const morningWithName = generateMorningDigest([], 'Jean', morningDate);
+  assert.equal(morningWithName.greeting, 'Bonjour Jean');
+  assert.equal(morningWithName.minutesSaved, 0);
+  assert.deepEqual(morningWithName.keyHighlights, [
+    'Aucun point en attente, votre boîte est à jour.',
+  ]);
 
-  const evening = generateMorningDigest([], 'Jean', new Date('2026-05-01T20:00:00'));
-  assert.equal(evening.greeting, 'Bonsoir Jean');
+  const afternoonWithName = generateMorningDigest([], 'Jean', afternoonDate);
+  assert.equal(afternoonWithName.greeting, 'Bon après-midi Jean');
 
-  const anonymous = generateMorningDigest([], '', new Date('2026-05-01T08:00:00'));
-  assert.equal(anonymous.greeting, 'Bonjour');
+  const eveningWithName = generateMorningDigest([], 'Jean', eveningDate);
+  assert.equal(eveningWithName.greeting, 'Bonsoir Jean');
+
+  // Without first name (empty, whitespace, undefined)
+  assert.equal(generateMorningDigest([], '', morningDate).greeting, 'Bonjour');
+  assert.equal(generateMorningDigest([], '   ', afternoonDate).greeting, 'Bon après-midi');
+  assert.equal(generateMorningDigest([], undefined, eveningDate).greeting, 'Bonsoir');
+});
+
+test('classifyEmail returns French actionReason strings across categories', () => {
+  const spam = classifyEmail({
+    subject: 'Crypto giveaway',
+    body: 'Verify your wallet now',
+    senderEmail: 'bot@scam.xyz',
+  });
+  assert.equal(spam.actionReason, 'Détecté comme spam ou sollicitation indésirable');
+
+  const general = classifyEmail({
+    subject: 'Notes de la réunion',
+    body: 'Voici le compte-rendu de ce matin.',
+    senderEmail: 'alice@entreprise.ch',
+  });
+  assert.equal(general.actionReason, 'Correspondance générale');
 });
 
 test('generateDraftResponse generates contextual reply tone', () => {
@@ -218,6 +243,11 @@ test('executeActModeSweep automatically trashes spam and logs action', () => {
   const result = executeActModeSweep(emails);
   assert.equal(result.affectedCount, 1);
   assert.equal(result.actionRecord.type, 'trash_spam');
+  assert.equal(result.actionRecord.title, 'Nettoyage automatique de 1 spam');
+  assert.equal(
+    result.actionRecord.details,
+    'Messages indésirables déplacés vers la Corbeille.'
+  );
   assert.equal(result.actionRecord.targetEmailIds[0], 's1');
   const trashed = result.updatedEmails.find((e) => e.id === 's1');
   assert.equal(trashed?.status, 'trashed');
