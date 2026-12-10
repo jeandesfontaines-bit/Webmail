@@ -36,6 +36,25 @@ export interface ManualGmailActionResult {
   errorMessage?: string;
 }
 
+export interface PurgeBatchResult {
+  dryRun: boolean;
+  simulated: boolean;
+  totalEligible: number;
+  processedCount: number;
+  succeededIds: string[];
+  failedIds: string[];
+  errorMessage?: string;
+  toastMessage: string;
+}
+
+export interface LabelCountDelta {
+  inboxTotal?: number;
+  inboxUnread?: number;
+  trashTotal?: number;
+  draftTotal?: number;
+  sentTotal?: number;
+}
+
 function isAuthExpirationError(err: unknown): boolean {
   const msg = (
     err instanceof Error ? err.message : typeof err === 'string' ? err : ''
@@ -183,6 +202,55 @@ export function rollbackFailedManualEmails(
   return [...missingSnapshots, ...updated];
 }
 
+/**
+ * Computes the count delta to apply ONLY for messages that succeeded in a purge batch.
+ */
+export function computePurgeCountDelta(
+  succeededEmails: Array<Pick<EmailMessage, 'status' | 'isRead'>>
+): LabelCountDelta {
+  const inboxSucceeded = succeededEmails.filter((e) => e.status === 'inbox');
+  const unreadSucceeded = inboxSucceeded.filter((e) => !e.isRead).length;
+  return {
+    inboxTotal: -inboxSucceeded.length,
+    inboxUnread: -unreadSucceeded,
+    trashTotal: inboxSucceeded.length,
+  };
+}
+
+/**
+ * Computes the inverse count delta to roll back failed archive/unsubscribe items.
+ */
+export function computeArchiveCountRollbackDelta(
+  previousSnapshots: Array<Pick<EmailMessage, 'id' | 'status' | 'isRead'>>,
+  failedIds: string[]
+): LabelCountDelta {
+  const failedSet = new Set(failedIds);
+  const failedInbox = previousSnapshots.filter(
+    (e) => failedSet.has(e.id) && e.status === 'inbox'
+  );
+  const failedUnread = failedInbox.filter((e) => !e.isRead).length;
+  return {
+    inboxTotal: failedInbox.length,
+    inboxUnread: failedUnread,
+  };
+}
+
+/**
+ * Computes the inverse count delta to roll back a failed Trash -> Inbox restore.
+ */
+export function computeRestoreCountRollbackDelta(
+  previousSnapshot: Pick<EmailMessage, 'status' | 'isRead'> | null | undefined
+): LabelCountDelta {
+  if (!previousSnapshot || previousSnapshot.status !== 'trashed') {
+    return {};
+  }
+  return {
+    trashTotal: 1,
+    inboxTotal: -1,
+    inboxUnread: previousSnapshot.isRead ? 0 : -1,
+  };
+}
+
 export interface ManualTrashDeps {
   trashMessage?: (token: string, messageId: string) => Promise<void>;
   deleteDraft?: (token: string, draftId: string) => Promise<void>;
@@ -219,6 +287,111 @@ export async function executeManualTrashEmails(
     },
     allDrafts ? 'supprimer le brouillon' : 'déplacer vers la Corbeille'
   );
+}
+
+/**
+ * Executes historical purge (> 7 days) in batches of 20 using executeManualTrashEmails (allSettled).
+ * Always respects `dryRunMode` (purge is an automatic batch action).
+ * Returns exact `succeededIds` and `failedIds` so the caller only updates state & counts for succeeded messages.
+ */
+export async function executePurgeOlderThan7Days(
+  oldEmails: Array<Pick<EmailMessage, 'id' | 'status' | 'gmailDraftId' | 'isRead'>>,
+  ctx: {
+    accessToken: string | null;
+    isLiveGmail: boolean;
+    dryRunMode: boolean;
+  },
+  options: {
+    batchSize?: number;
+    onProgress?: (progress: number, count: number) => void;
+    shouldStopRef?: { current: boolean };
+  } = {},
+  deps: ManualTrashDeps = {}
+): Promise<PurgeBatchResult> {
+  const batchSize = options.batchSize ?? 20;
+  const totalEligible = oldEmails.length;
+
+  if (totalEligible === 0) {
+    options.onProgress?.(100, 0);
+    return {
+      dryRun: ctx.dryRunMode,
+      simulated: !ctx.isLiveGmail,
+      totalEligible: 0,
+      processedCount: 0,
+      succeededIds: [],
+      failedIds: [],
+      toastMessage: ctx.dryRunMode
+        ? 'Simulation de purge terminée : 0 message identifié (Gmail non modifié).'
+        : 'Purge terminée : aucun message à purger.',
+    };
+  }
+
+  let processedCount = 0;
+  const succeededIds: string[] = [];
+  const failedIds: string[] = [];
+  let firstError: string | undefined;
+  let simulated = false;
+
+  for (let i = 0; i < oldEmails.length; i += batchSize) {
+    if (options.shouldStopRef?.current) break;
+    const batch = oldEmails.slice(i, i + batchSize);
+
+    if (ctx.dryRunMode) {
+      processedCount += batch.length;
+    } else {
+      const batchResult = await executeManualTrashEmails(
+        batch,
+        {
+          accessToken: ctx.accessToken,
+          isLiveGmail: ctx.isLiveGmail,
+          dryRunMode: false,
+        },
+        deps
+      );
+
+      if (batchResult.simulated) {
+        simulated = true;
+        succeededIds.push(...batch.map((e) => e.id));
+      } else {
+        succeededIds.push(...batchResult.succeededIds);
+        failedIds.push(...batchResult.failedIds);
+        if (!firstError && batchResult.errorMessage) {
+          firstError = batchResult.errorMessage;
+        }
+      }
+      processedCount += batch.length;
+    }
+
+    const progress = Math.round((processedCount / totalEligible) * 100);
+    options.onProgress?.(progress, processedCount);
+  }
+
+  let toastMessage: string;
+  if (ctx.dryRunMode) {
+    toastMessage = `Simulation de purge terminée : ${processedCount} message(s) identifié(s) (Gmail non modifié).`;
+  } else if (simulated) {
+    toastMessage = `Simulation de purge : ${succeededIds.length} message(s) déplacé(s) localement (Gmail non modifié).`;
+  } else if (failedIds.length > 0 && succeededIds.length > 0) {
+    toastMessage = `Purge terminée : ${succeededIds.length} purgé${succeededIds.length > 1 ? 's' : ''}, ${failedIds.length} échec${failedIds.length > 1 ? 's' : ''}.`;
+  } else if (failedIds.length > 0) {
+    toastMessage =
+      firstError === EXPIRED_SESSION_ERROR_LABEL
+        ? `Purge annulée : 0 purgé, ${failedIds.length} échec${failedIds.length > 1 ? 's' : ''} — ${EXPIRED_SESSION_ERROR_LABEL}`
+        : `Purge échouée : 0 purgé, ${failedIds.length} échec${failedIds.length > 1 ? 's' : ''}.`;
+  } else {
+    toastMessage = `Purge terminée : ${succeededIds.length} purgé${succeededIds.length > 1 ? 's' : ''}.`;
+  }
+
+  return {
+    dryRun: ctx.dryRunMode,
+    simulated,
+    totalEligible,
+    processedCount,
+    succeededIds,
+    failedIds,
+    errorMessage: firstError,
+    toastMessage,
+  };
 }
 
 export interface ManualArchiveDeps {

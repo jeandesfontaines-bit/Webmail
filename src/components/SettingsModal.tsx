@@ -8,6 +8,8 @@ import { AppSettings, CustomRule, EmailCategory, ListDensity } from '../types';
 import { X, Sliders, ShieldCheck, Trash2, Square, Rows3 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 
+import { PurgeBatchResult } from '../services/gmailManualActions';
+
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -18,7 +20,7 @@ interface SettingsModalProps {
     onProgress: (progress: number, count: number) => void,
     shouldStopRef: { current: boolean },
     dryRunOverride?: boolean
-  ) => Promise<void>;
+  ) => Promise<PurgeBatchResult>;
   showToast: (msg: string) => void;
 }
 
@@ -232,22 +234,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPurgedCount(0);
     shouldStopPurgeRef.current = false;
 
-    let finalCount = 0;
     try {
-      await onRunPurgeOlderThan7Days(
+      const result = await onRunPurgeOlderThan7Days(
         (progress, count) => {
-          finalCount = count;
           setPurgeProgress(progress);
           setPurgedCount(count);
         },
         shouldStopPurgeRef,
         dryRunMode
       );
-      showToast(
-        dryRunMode
-          ? `Simulation de purge terminée : ${finalCount} message(s) identifié(s) (Gmail non modifié).`
-          : `Purge terminée : ${finalCount} message(s) traité(s).`
-      );
+      showToast(result.toastMessage);
     } catch (err: any) {
       showToast(`Erreur lors de la purge : ${err.message || 'Erreur'}`);
     } finally {

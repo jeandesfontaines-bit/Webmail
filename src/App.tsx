@@ -34,7 +34,6 @@ import {
   clearGmailBodyCache,
   fetchGmailLabelCounts,
   fetchGmailAttachment,
-  trashGmailMessage,
   untrashGmailMessage,
   sendGmailMessage,
   createGmailDraft,
@@ -45,7 +44,12 @@ import {
   executeManualRestoreEmail,
   executeManualMarkSpamEmails,
   executeManualUnsubscribeEmails,
+  executePurgeOlderThan7Days,
   rollbackFailedManualEmails,
+  computePurgeCountDelta,
+  computeArchiveCountRollbackDelta,
+  computeRestoreCountRollbackDelta,
+  PurgeBatchResult,
 } from './services/gmailManualActions';
 import {
   mergePaginatedEmails,
@@ -489,12 +493,12 @@ export default function App() {
     showToast(result.status.message);
   };
 
-  // Historical Purge (> 7 days)
+  // Historical Purge (> 7 days) — respects Mode Test (automatic batch action)
   const handlePurgeOlderThan7Days = async (
     onProgress: (progress: number, count: number) => void,
     shouldStopRef: { current: boolean },
     dryRunOverride?: boolean
-  ) => {
+  ): Promise<PurgeBatchResult> => {
     const effectiveDryRun = dryRunOverride ?? settings.dryRunMode;
     const sevenDaysAgo = Date.now() - 7 * 24 * 3600 * 1000;
     const oldEmails = emails.filter(
@@ -504,48 +508,33 @@ export default function App() {
         e.category !== 'urgent_action'
     );
 
-    if (oldEmails.length === 0) {
-      onProgress(100, 0);
-      return;
-    }
-
-    let processed = 0;
     const token = getCachedAccessToken();
-    const batchSize = 20;
-
-    for (let i = 0; i < oldEmails.length; i += batchSize) {
-      if (shouldStopRef.current) break;
-      const batch = oldEmails.slice(i, i + batchSize);
-
-      for (const email of batch) {
-        if (shouldStopRef.current) break;
-        if (!effectiveDryRun && token && isLiveGmail) {
-          try {
-            await trashGmailMessage(token, email.id);
-          } catch {}
-        }
-        processed++;
+    const result = await executePurgeOlderThan7Days(
+      oldEmails,
+      {
+        accessToken: token,
+        isLiveGmail,
+        dryRunMode: effectiveDryRun,
+      },
+      {
+        batchSize: 20,
+        onProgress,
+        shouldStopRef,
       }
+    );
 
-      const progress = Math.round((processed / oldEmails.length) * 100);
-      onProgress(progress, processed);
-    }
+    if (!effectiveDryRun && result.succeededIds.length > 0) {
+      const succeededSet = new Set(result.succeededIds);
+      const succeededEmails = oldEmails.filter((e) => succeededSet.has(e.id));
+      const delta = computePurgeCountDelta(succeededEmails);
 
-    if (!effectiveDryRun && processed > 0) {
-      const purgedSlice = oldEmails.slice(0, processed);
-      const purgedIds = purgedSlice.map((e) => e.id);
-      const unreadPurged = purgedSlice.filter((e) => !e.isRead).length;
       setEmails((prev) =>
-        prev.map((e) => (purgedIds.includes(e.id) ? { ...e, status: 'trashed' } : e))
+        prev.map((e) => (succeededSet.has(e.id) ? { ...e, status: 'trashed' } : e))
       );
-      setLabelCounts((prev) =>
-        applyLocalCountDelta(prev, {
-          inboxTotal: -purgedIds.length,
-          inboxUnread: -unreadPurged,
-          trashTotal: purgedIds.length,
-        })
-      );
+      setLabelCounts((prev) => applyLocalCountDelta(prev, delta));
     }
+
+    return result;
   };
 
   const handleToggleMode = (newMode: AssistantMode) => {
@@ -754,15 +743,39 @@ export default function App() {
                 sentTotal: failedSent,
               })
             );
-            setActions((prev) =>
-              syncResult.succeededIds.length === 0
-                ? prev.filter((a) => a.id !== record.id)
-                : prev.map((a) =>
-                    a.id === record.id
-                      ? { ...a, targetEmailIds: syncResult.succeededIds }
-                      : a
-                  )
-            );
+            setActions((prev) => {
+              if (syncResult.succeededIds.length === 0) {
+                return prev.filter((a) => a.id !== record.id);
+              }
+              const succeededSet = new Set(syncResult.succeededIds);
+              const succeededSnapshots = previousSnapshots.filter((e) =>
+                succeededSet.has(e.id)
+              );
+              const succeededTitles = succeededSnapshots.map(
+                (e) => `${e.subject || '(Sans objet)'} — ${e.senderName}`
+              );
+              const succeededAllDrafts =
+                succeededSnapshots.length > 0 &&
+                succeededSnapshots.every((e) => e.status === 'draft');
+              const nextTitle = senderGroup
+                ? `Suppression de ${syncResult.succeededIds.length} message(s) de ${senderGroup.senderName}`
+                : succeededAllDrafts
+                ? `Suppression de ${syncResult.succeededIds.length} brouillon(s)`
+                : `Suppression de ${syncResult.succeededIds.length} message(s)`;
+              const nextDetails = succeededAllDrafts
+                ? `Brouillon supprimé : ${succeededTitles.slice(0, 3).join(', ')} (${rollbackIds.length} échec${rollbackIds.length > 1 ? 's' : ''})`
+                : `Corbeille : ${succeededTitles.slice(0, 3).join(', ')} (${rollbackIds.length} échec${rollbackIds.length > 1 ? 's' : ''})`;
+              return prev.map((a) =>
+                a.id === record.id
+                  ? {
+                      ...a,
+                      title: nextTitle,
+                      details: nextDetails,
+                      targetEmailIds: syncResult.succeededIds,
+                    }
+                  : a
+              );
+            });
             showToast(
               syncResult.errorMessage ||
                 'Erreur Gmail : impossible de supprimer, action annulée.'
@@ -880,22 +893,16 @@ export default function App() {
           } else if (!syncResult.syncedWithGmail) {
             const rollbackIds =
               syncResult.failedIds.length > 0 ? syncResult.failedIds : targetIds;
-            const rollbackSet = new Set(rollbackIds);
-            const failedInbox = previousSnapshots.filter(
-              (e) => rollbackSet.has(e.id) && e.status === 'inbox'
+            const rollbackDelta = computeArchiveCountRollbackDelta(
+              previousSnapshots,
+              rollbackIds
             );
-            const failedUnread = failedInbox.filter((e) => !e.isRead).length;
 
             setEmails((prev) =>
               rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
             );
-            if (failedInbox.length > 0) {
-              setLabelCounts((prev) =>
-                applyLocalCountDelta(prev, {
-                  inboxTotal: failedInbox.length,
-                  inboxUnread: failedUnread,
-                })
-              );
+            if ((rollbackDelta.inboxTotal || 0) > 0) {
+              setLabelCounts((prev) => applyLocalCountDelta(prev, rollbackDelta));
             }
             if (syncResult.succeededIds.length > 0) {
               addDomainRuleIfMissing(group.domain, 'newsletter', 'archive');
@@ -905,7 +912,12 @@ export default function App() {
                 ? prev.filter((a) => a.id !== record.id)
                 : prev.map((a) =>
                     a.id === record.id
-                      ? { ...a, targetEmailIds: syncResult.succeededIds }
+                      ? {
+                          ...a,
+                          title: `Désabonnement de ${group.senderName} (${syncResult.succeededIds.length}/${targetIds.length})`,
+                          details: `${syncResult.succeededIds.length} message(s) archivé(s), ${rollbackIds.length} échec(s) — règle ajoutée pour ${group.domain}`,
+                          targetEmailIds: syncResult.succeededIds,
+                        }
                       : a
                   )
             );
@@ -1050,7 +1062,12 @@ export default function App() {
                 ? prev.filter((a) => a.id !== record.id)
                 : prev.map((a) =>
                     a.id === record.id
-                      ? { ...a, targetEmailIds: syncResult.succeededIds }
+                      ? {
+                          ...a,
+                          title: `Spam bloqué : ${group.senderName} (${syncResult.succeededIds.length}/${targetIds.length})`,
+                          details: `${syncResult.succeededIds.length} message(s) écarté(s), ${rollbackIds.length} échec(s) — domaine ${group.domain} bloqué`,
+                          targetEmailIds: syncResult.succeededIds,
+                        }
                       : a
                   )
             );
@@ -1114,13 +1131,11 @@ export default function App() {
           setEmails((prev) =>
             rollbackFailedManualEmails(prev, [previousSnapshot], [emailId])
           );
-          if (previousSnapshot.status === 'trashed') {
+          const restoreRollbackDelta =
+            computeRestoreCountRollbackDelta(previousSnapshot);
+          if (Object.keys(restoreRollbackDelta).length > 0) {
             setLabelCounts((prev) =>
-              applyLocalCountDelta(prev, {
-                trashTotal: 1,
-                inboxTotal: -1,
-                inboxUnread: previousSnapshot.isRead ? 0 : -1,
-              })
+              applyLocalCountDelta(prev, restoreRollbackDelta)
             );
           }
         }
@@ -1195,28 +1210,29 @@ export default function App() {
         succeededIds: string[],
         errorMessage?: string
       ) => {
-        const rollbackSet = new Set(rollbackIds);
-        const failedInbox = previousSnapshots.filter(
-          (e) => rollbackSet.has(e.id) && e.status === 'inbox'
+        const rollbackDelta = computeArchiveCountRollbackDelta(
+          previousSnapshots,
+          rollbackIds
         );
-        const failedUnread = failedInbox.filter((e) => !e.isRead).length;
 
         setEmails((prev) =>
           rollbackFailedManualEmails(prev, previousSnapshots, rollbackIds)
         );
-        if (failedInbox.length > 0) {
-          setLabelCounts((prev) =>
-            applyLocalCountDelta(prev, {
-              inboxTotal: failedInbox.length,
-              inboxUnread: failedUnread,
-            })
-          );
+        if ((rollbackDelta.inboxTotal || 0) > 0) {
+          setLabelCounts((prev) => applyLocalCountDelta(prev, rollbackDelta));
         }
         setActions((prev) =>
           succeededIds.length === 0
             ? prev.filter((a) => a.id !== record.id)
             : prev.map((a) =>
-                a.id === record.id ? { ...a, targetEmailIds: succeededIds } : a
+                a.id === record.id
+                  ? {
+                      ...a,
+                      title: `Archivage de ${succeededIds.length} message(s)`,
+                      details: `${succeededIds.length} retiré(s) de la boîte de réception (${rollbackIds.length} échec${rollbackIds.length > 1 ? 's' : ''}).`,
+                      targetEmailIds: succeededIds,
+                    }
+                  : a
               )
         );
         showToast(
