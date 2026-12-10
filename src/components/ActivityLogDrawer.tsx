@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { AssistantActionRecord } from '../types';
 import { History, RotateCcw, Check, Trash2, Send, FileEdit, X } from 'lucide-react';
 
@@ -20,29 +20,68 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
   actions,
   onUndoAction,
 }) => {
-  if (!isOpen) return null;
+  const [shouldRender, setShouldRender] = useState<boolean>(isOpen);
+  const [isVisible, setIsVisible] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      const raf = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setIsVisible(true));
+      });
+      return () => window.cancelAnimationFrame(raf);
+    } else {
+      setIsVisible(false);
+      const timer = window.setTimeout(() => setShouldRender(false), 200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!shouldRender) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-neutral-950/40 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="activity-log-title"
-      onClick={onClose}
-    >
+    <>
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-neutral-200"
-        onClick={(e) => e.stopPropagation()}
+        className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+          isVisible
+            ? 'bg-neutral-950/20 opacity-100'
+            : 'bg-neutral-950/0 opacity-0 pointer-events-none'
+        }`}
+        aria-hidden="true"
+        onClick={onClose}
+      />
+      <aside
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="activity-log-title"
+        className={`fixed inset-y-0 right-0 z-40 w-[420px] max-w-[92vw] h-full bg-white border-l border-neutral-200 shadow-xl flex flex-col transform transition-transform duration-200 ease-out ${
+          isVisible ? 'translate-x-0' : 'translate-x-full'
+        }`}
       >
-        {/* Drawer Header */}
-        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600/10 text-blue-600">
+        {/* Sticky Drawer Header */}
+        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4 bg-white shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600/10 text-blue-600 shrink-0">
               <History className="h-4 w-4" />
             </div>
-            <div>
-              <h2 id="activity-log-title" className="text-[15px] font-bold text-neutral-900">
-                Journal d'activité
+            <div className="min-w-0">
+              <h2
+                id="activity-log-title"
+                className="text-[15px] font-bold text-neutral-900 truncate"
+              >
+                Journal d&apos;activité
               </h2>
               <span className="text-xs text-neutral-500">Historique et annulation rapide</span>
             </div>
@@ -50,7 +89,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
             aria-label="Fermer le journal d'activité"
           >
             <X className="h-4 w-4" />
@@ -74,22 +113,22 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {act.type === 'trash_spam' ? (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
                         <Trash2 className="h-4 w-4" />
                       </span>
                     ) : act.type === 'send_reply' ? (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
                         <Send className="h-4 w-4" />
                       </span>
                     ) : (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-neutral-100 text-neutral-700">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-700">
                         <FileEdit className="h-4 w-4" />
                       </span>
                     )}
-                    <div>
-                      <h4 className="font-semibold text-neutral-900">{act.title}</h4>
+                    <div className="min-w-0">
+                      <h4 className="font-semibold text-neutral-900 truncate">{act.title}</h4>
                       <span className="text-xs tabular-nums text-neutral-400">
                         {act.timestamp}
                       </span>
@@ -100,7 +139,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => onUndoAction(act.id)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition-colors shrink-0"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Annuler
@@ -108,7 +147,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
                   )}
 
                   {act.isUndone && (
-                    <span className="inline-flex items-center gap-1 text-xs text-neutral-500">
+                    <span className="inline-flex items-center gap-1 text-xs text-neutral-500 shrink-0">
                       <Check className="h-3.5 w-3.5 text-emerald-600" />
                       Annulé
                     </span>
@@ -122,7 +161,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-neutral-200 px-5 py-3.5 bg-neutral-50 flex justify-between items-center text-[13px] text-neutral-600">
+        <div className="border-t border-neutral-200 px-5 py-3.5 bg-neutral-50 flex justify-between items-center text-[13px] text-neutral-600 shrink-0">
           <span className="text-xs tabular-nums">
             {actions.filter((a) => !a.isUndone).length} action(s) active(s)
           </span>
@@ -134,7 +173,7 @@ export const ActivityLogDrawer: React.FC<ActivityLogDrawerProps> = ({
             Fermer
           </button>
         </div>
-      </div>
-    </div>
+      </aside>
+    </>
   );
 };

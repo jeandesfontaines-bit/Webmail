@@ -1235,7 +1235,7 @@ export default function App() {
         return;
       }
 
-      if (confirmModal.isOpen || isSettingsOpen || isComposeOpen) return;
+      if (confirmModal.isOpen || isSettingsOpen) return;
 
       const hasTextSelection = Boolean(window.getSelection?.()?.toString().trim());
       const action = resolveGlobalShortcut({
@@ -1620,7 +1620,11 @@ export default function App() {
       />
 
       {/* Mobile Quick Compose FAB */}
-      {!isComposeOpen && !isSettingsOpen && !confirmModal.isOpen && !isMobileMenuOpen && (
+      {!isComposeOpen &&
+        !isSettingsOpen &&
+        !confirmModal.isOpen &&
+        !isMobileMenuOpen &&
+        !detailEmail && (
         <button
           type="button"
           onClick={() => setIsComposeOpen(true)}

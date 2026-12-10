@@ -8,7 +8,16 @@ import { EmailMessage, EmailAttachment } from '../types';
 import { AttachmentList } from './AttachmentList';
 import { getSenderInitials, getRowBadges } from '../utils/emailVisuals';
 import { isHtmlEmail, buildSafeSrcDoc, countRemoteImages } from '../utils/emailHtml';
-import { X, Trash2, Archive, Reply, AlertCircle, ImageOff, Tag } from 'lucide-react';
+import {
+  X,
+  ArrowLeft,
+  Trash2,
+  Archive,
+  Reply,
+  AlertCircle,
+  ImageOff,
+  Tag,
+} from 'lucide-react';
 
 interface EmailDetailModalProps {
   email: EmailMessage | null;
@@ -63,50 +72,64 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
   const badges = getRowBadges(email);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/50 p-4 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="email-detail-title"
-      onClick={onClose}
-    >
+    <>
+      {/* Desktop-only discreet click-outside backdrop (mobile is a full-screen page with zero dimmer) */}
       <div
-        className="w-full max-w-2xl max-h-[88vh] rounded-2xl border border-neutral-200 bg-white shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className="hidden md:block fixed inset-0 z-40 bg-neutral-950/15"
+        aria-hidden="true"
+        onClick={onClose}
+      />
+
+      {/* Full-screen page on mobile (< md); right-side reading drawer on desktop (Digest/Cleanup previews) */}
+      <article
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="email-detail-title"
+        className="fixed inset-0 z-50 md:z-40 md:inset-y-0 md:right-0 md:left-auto md:w-[640px] md:max-w-[85vw] bg-white md:border-l md:border-neutral-200 md:shadow-xl flex flex-col overflow-hidden"
       >
-        {/* Modal Header */}
-        <div className="flex items-start justify-between border-b border-neutral-200 px-5 py-4 bg-white">
-          <div className="flex-1 pr-4 min-w-0">
-            {badges.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 mb-1">
-                {badges.map((badge) => (
-                  <span
-                    key={badge.label}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500"
-                  >
-                    {badge.kind === 'urgent' ? (
-                      <AlertCircle className="h-3 w-3 shrink-0" />
-                    ) : badge.kind === 'action' ? (
-                      <Reply className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <Tag className="h-3 w-3 shrink-0 text-neutral-400" />
-                    )}
-                    {badge.label}
-                  </span>
-                ))}
-              </div>
-            )}
-            <h2
-              id="email-detail-title"
-              className="text-base font-bold text-neutral-900 break-words leading-snug"
+        {/* Sticky Top Bar */}
+        <div className="flex items-start justify-between gap-2 border-b border-neutral-200 px-4 md:px-5 py-3.5 bg-white shrink-0">
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="md:hidden inline-flex h-8 w-8 -ml-1 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
+              aria-label="Retour à la liste"
             >
-              {email.subject || '(Sans objet)'}
-            </h2>
+              <ArrowLeft className="h-4.5 w-4.5" />
+            </button>
+            <div className="min-w-0 flex-1">
+              {badges.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 mb-1">
+                  {badges.map((badge) => (
+                    <span
+                      key={badge.label}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500"
+                    >
+                      {badge.kind === 'urgent' ? (
+                        <AlertCircle className="h-3 w-3 shrink-0" />
+                      ) : badge.kind === 'action' ? (
+                        <Reply className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Tag className="h-3 w-3 shrink-0 text-neutral-400" />
+                      )}
+                      {badge.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <h2
+                id="email-detail-title"
+                className="text-base font-bold text-neutral-900 break-words leading-snug"
+              >
+                {email.subject || '(Sans objet)'}
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
+            className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors shrink-0"
             aria-label="Fermer le message"
           >
             <X className="h-4 w-4" />
@@ -114,7 +137,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
         </div>
 
         {/* Sender & Date Bar */}
-        <div className="px-5 py-3 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        <div className="px-4 md:px-5 py-3 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[13px] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               aria-hidden="true"
@@ -139,28 +162,31 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
               })}
             </div>
             <div className="text-neutral-400">
-              {new Date(email.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+              {new Date(email.date).toLocaleTimeString('fr-FR', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
             </div>
           </div>
         </div>
 
         {email.actionReason && (
-          <div className="mx-5 mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-[13px] text-neutral-700">
-            <span className="font-semibold text-neutral-900">Analyse Sift : </span>
+          <div className="mx-4 md:mx-5 mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600 shrink-0">
+            <span className="font-semibold text-neutral-800">Analyse Sift : </span>
             <span>{email.actionReason}</span>
           </div>
         )}
 
-        {/* Email Body Content (14px) */}
+        {/* Full-Width Email Body Content (14px) */}
         {email.body && isHtmlEmail(email.body) ? (
           (() => {
             const remoteImageCount = countRemoteImages(email.body);
             return (
               <div className="flex-1 flex flex-col min-h-0">
                 {remoteImageCount > 0 && !showRemoteImages && (
-                  <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs text-neutral-700">
+                  <div className="mx-4 md:mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
                     <div className="flex items-center gap-2 min-w-0">
-                      <ImageOff className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
+                      <ImageOff className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
                       <span>
                         Images distantes bloquées ({remoteImageCount}) pour votre confidentialité.
                       </span>
@@ -168,7 +194,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowRemoteImages(true)}
-                      className="rounded-md border border-neutral-200 bg-white hover:bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-blue-600 transition-colors shrink-0"
+                      className="text-xs font-semibold text-blue-600 hover:underline shrink-0"
                     >
                       Afficher les images
                     </button>
@@ -187,14 +213,14 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
             );
           })()
         ) : (
-          <div className="flex-1 overflow-y-auto px-5 py-4 font-sans text-sm text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">
+          <div className="flex-1 overflow-y-auto px-4 md:px-5 py-4 font-sans text-sm text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">
             {email.body || email.snippet || '(Message vide)'}
           </div>
         )}
 
-        {/* Attachments strip (mobile/modal reader) */}
+        {/* Attachments strip */}
         {onDownloadAttachment && email.attachments && email.attachments.length > 0 && (
-          <div className="pb-3">
+          <div className="pb-3 shrink-0">
             <AttachmentList
               emailId={email.id}
               attachments={email.attachments}
@@ -204,8 +230,8 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
           </div>
         )}
 
-        {/* Modal Action Footer: Ghost icons + single cobalt primary CTA */}
-        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 px-5 py-3.5 bg-neutral-50">
+        {/* Sticky Action Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 px-4 md:px-5 py-3 bg-neutral-50 shrink-0">
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -245,7 +271,7 @@ export const EmailDetailModal: React.FC<EmailDetailModalProps> = ({
             <span>Répondre</span>
           </button>
         </div>
-      </div>
-    </div>
+      </article>
+    </>
   );
 };
