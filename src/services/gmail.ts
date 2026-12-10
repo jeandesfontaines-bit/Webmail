@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { EmailMessage, GmailLabelCounts } from '../types';
+import { EmailMessage, GmailFolder, GmailLabelCounts } from '../types';
 import { classifyEmail, generateDraftResponse } from './assistant';
 import { buildRawRfc2822Email, resolveUnsubscribeRequest } from './gmailHeaders';
 import {
+  buildGmailFolderListUrl,
+  getFolderEmailStatus,
   parseGmailLabelCountsResponse,
   RawGmailLabel,
   RawGmailProfile,
@@ -148,17 +150,17 @@ export interface GmailInboxPageResult {
 }
 
 /**
- * Fetches a page of inbox messages via Gmail REST API with optional query (q=...) and pageToken
+ * Fetches a page of messages for any Gmail folder (`inbox`, `sent`, `trash`, `drafts`)
+ * with optional searchQuery and nextPageToken pagination.
  */
 export async function fetchGmailInboxPage(
   accessToken: string,
   maxResults: number = 40,
   searchQuery?: string,
-  pageToken?: string
+  pageToken?: string,
+  folder: GmailFolder = 'inbox'
 ): Promise<GmailInboxPageResult> {
-  const queryParam = searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : '&q=in:inbox';
-  const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
-  const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}${queryParam}${pageParam}`;
+  const url = buildGmailFolderListUrl(folder, maxResults, searchQuery, pageToken);
 
   const res = await fetch(url, {
     headers: {
@@ -173,40 +175,56 @@ export async function fetchGmailInboxPage(
   }
 
   const listData = await res.json();
-  const messageRefs: { id: string; threadId: string }[] = listData.messages || [];
   const nextPageToken: string | undefined = listData.nextPageToken || undefined;
+  const folderStatus = getFolderEmailStatus(folder);
 
-  if (messageRefs.length === 0) {
+  // Drafts endpoint returns `{ drafts: [{ id, message: { id, threadId } }] }`
+  const rawRefs: Array<{ messageId: string; draftId?: string }> =
+    folder === 'drafts'
+      ? ((listData.drafts || []) as Array<{ id: string; message?: { id: string } }>)
+          .filter((d) => Boolean(d.id))
+          .map((d) => ({ messageId: d.message?.id || d.id, draftId: d.id }))
+      : ((listData.messages || []) as Array<{ id: string }>).map((m) => ({
+          messageId: m.id,
+        }));
+
+  if (rawRefs.length === 0) {
     return { messages: [], nextPageToken: undefined };
   }
 
   const emails: EmailMessage[] = [];
   const batchSize = 5;
 
-  for (let i = 0; i < messageRefs.length; i += batchSize) {
-    const batch = messageRefs.slice(i, i + batchSize);
+  for (let i = 0; i < rawRefs.length; i += batchSize) {
+    const batch = rawRefs.slice(i, i + batchSize);
     const detailPromises = batch.map(async (ref) => {
       try {
-        const detailRes = await fetch(
-          `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?format=full`,
-          {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              Accept: 'application/json',
-            },
-          }
-        );
+        const detailUrl =
+          folder === 'drafts' && ref.draftId
+            ? `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${ref.draftId}?format=full`
+            : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.messageId}?format=full`;
+        const detailRes = await fetch(detailUrl, {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: 'application/json',
+          },
+        });
         if (!detailRes.ok) return null;
-        return (await detailRes.json()) as GmailMessageDetail;
+        const json = await detailRes.json();
+        const detail: GmailMessageDetail | undefined =
+          folder === 'drafts' ? (json?.message as GmailMessageDetail | undefined) : (json as GmailMessageDetail);
+        if (!detail) return null;
+        return { detail, draftId: ref.draftId };
       } catch (err) {
-        console.warn(`Failed to fetch message ${ref.id}:`, err);
+        console.warn(`Failed to fetch message ${ref.messageId}:`, err);
         return null;
       }
     });
 
     const results = await Promise.all(detailPromises);
-    for (const detail of results) {
-      if (!detail) continue;
+    for (const item of results) {
+      if (!item) continue;
+      const { detail, draftId } = item;
 
       const headers = detail.payload?.headers || [];
       const getHeader = (name: string) =>
@@ -297,6 +315,7 @@ export async function fetchGmailInboxPage(
       const emailObj: EmailMessage = {
         id: detail.id,
         threadId: detail.threadId,
+        gmailDraftId: draftId,
         rfcMessageId: messageIdHeader || undefined,
         references: referencesHeader || undefined,
         senderName: senderName || senderEmail,
@@ -305,16 +324,20 @@ export async function fetchGmailInboxPage(
         subject,
         snippet: detail.snippet || '',
         body: fullBody,
-        date: dateHeader ? new Date(dateHeader).toISOString() : new Date().toISOString(),
-        isRead: !isUnread,
+        date: dateHeader
+          ? new Date(dateHeader).toISOString()
+          : detail.internalDate
+          ? new Date(Number(detail.internalDate)).toISOString()
+          : new Date().toISOString(),
+        isRead: folder === 'sent' || folder === 'drafts' ? true : !isUnread,
         isStarred,
         priority: classification.priority,
         category,
         tags: detail.labelIds?.filter((l) => !['INBOX', 'UNREAD', 'CATEGORY_PERSONAL'].includes(l)) || [],
         suggestedAction,
-        actionReason: classification.actionReason,
+        actionReason: folder === 'inbox' ? classification.actionReason : undefined,
         spamConfidence: classification.spamConfidence,
-        status: 'inbox',
+        status: folderStatus,
         isIcloudForward,
         listUnsubscribe: listUnsubscribeHeader || undefined,
         listUnsubscribePost: listUnsubscribePostHeader || undefined,
@@ -322,6 +345,7 @@ export async function fetchGmailInboxPage(
       };
 
       if (
+        folder === 'inbox' &&
         suggestedAction === 'reply' &&
         (category === 'needs_reply' || category === 'urgent_action')
       ) {
@@ -567,6 +591,27 @@ export async function createGmailDraft(
   }
 
   return await res.json();
+}
+
+/**
+ * Permanently delete a draft in Gmail
+ */
+export async function deleteGmailDraft(
+  accessToken: string,
+  draftId: string
+): Promise<void> {
+  const res = await fetch(
+    `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Failed to delete draft: ${await res.text()}`);
+  }
 }
 
 /**

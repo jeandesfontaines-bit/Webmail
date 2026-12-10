@@ -52,6 +52,7 @@ interface InboxListViewProps {
   density?: ListDensity;
   isReaderOpen?: boolean;
   gmailMessagesTotal?: number | null;
+  isLoadingFolder?: boolean;
   hasMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
@@ -110,6 +111,7 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       density = 'comfortable',
       isReaderOpen = false,
       gmailMessagesTotal = null,
+      isLoadingFolder = false,
       hasMore = false,
       isLoadingMore = false,
       onLoadMore,
@@ -128,12 +130,17 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
       },
     }));
 
+    const isUnfilteredFolderView =
+      !searchQuery &&
+      (activeTab === 'drafts' ||
+        activeTab === 'sent' ||
+        activeTab === 'trash' ||
+        (activeTab === 'inbox' && categoryFilter === 'all'));
+
     const canAutoLoadMore = Boolean(
       hasMore &&
         onLoadMore &&
-        activeTab === 'inbox' &&
-        categoryFilter === 'all' &&
-        !searchQuery &&
+        isUnfilteredFolderView &&
         emails.length > 0
     );
 
@@ -199,14 +206,22 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
     );
 
     const folderTitle = getFolderTitle(activeTab, categoryFilter);
+    const loadedFolderCount = activeTab === 'inbox' ? allActiveCount : emails.length;
     const listCountLabel = formatListCountLabel({
       displayedCount: emails.length,
-      loadedInboxCount: allActiveCount,
+      loadedInboxCount: loadedFolderCount,
       gmailMessagesTotal,
       hasMore: Boolean(hasMore),
-      isUnfilteredAllInbox:
-        activeTab === 'inbox' && categoryFilter === 'all' && !searchQuery,
+      isUnfilteredAllInbox: isUnfilteredFolderView,
+      isLoadingFolder,
     });
+    const expectingFolderMessages = Boolean(
+      isLoadingFolder ||
+        (isAuthenticated &&
+          isUnfilteredFolderView &&
+          typeof gmailMessagesTotal === 'number' &&
+          gmailMessagesTotal > 0)
+    );
 
     return (
       <section
@@ -260,10 +275,20 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
           </div>
         </div>
 
-        {/* Email Rows or Empty State */}
+        {/* Email Rows or Empty / Loading State */}
         {emails.length === 0 ? (
           <div className="py-16 px-6 text-center max-w-sm mx-auto my-auto">
-            {searchQuery ? (
+            {expectingFolderMessages ? (
+              <div role="status" aria-live="polite" className="flex flex-col items-center">
+                <Loader2 className="h-6 w-6 animate-spin text-blue-600 mb-3" />
+                <h2 className="text-sm font-semibold text-neutral-900">
+                  Chargement de {folderTitle}...
+                </h2>
+                <p className="mt-1 text-[13px] text-neutral-500">
+                  Récupération des messages depuis Gmail.
+                </p>
+              </div>
+            ) : searchQuery ? (
               <>
                 <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500 mb-3">
                   <Search className="h-5 w-5" />
@@ -487,13 +512,12 @@ export const InboxListView = forwardRef<InboxListViewRef, InboxListViewProps>(
               </li>
             )}
 
-            {activeTab === 'inbox' &&
-              categoryFilter === 'all' &&
+            {isUnfilteredFolderView &&
               !hasMore &&
               !isLoadingMore &&
+              !isLoadingFolder &&
               isAuthenticated &&
-              emails.length > 0 &&
-              !searchQuery && (
+              emails.length > 0 && (
                 <li className="py-4 text-center text-xs text-neutral-400 select-none">
                   Fin des messages
                 </li>

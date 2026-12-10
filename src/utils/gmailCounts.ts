@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { EmailMessage, GmailLabelCounts } from '../types';
+import { EmailMessage, GmailFolder, GmailLabelCounts } from '../types';
 
 export interface RawGmailProfile {
   messagesTotal?: number;
@@ -57,6 +57,98 @@ function toSafeCount(value: unknown): number {
 }
 
 /**
+ * Maps a GmailFolder to the EmailMessage status used throughout the app.
+ */
+export function getFolderEmailStatus(folder: GmailFolder): EmailMessage['status'] {
+  switch (folder) {
+    case 'trash':
+      return 'trashed';
+    case 'sent':
+      return 'sent';
+    case 'drafts':
+      return 'draft';
+    case 'inbox':
+    default:
+      return 'inbox';
+  }
+}
+
+/**
+ * Builds the Gmail REST API list URL for a specific folder (`inbox`, `sent`, `trash`, `drafts`).
+ * Ensures `includeSpamTrash=true` is set for Trash so Gmail does not silently hide trashed messages.
+ */
+export function buildGmailFolderListUrl(
+  folder: GmailFolder,
+  maxResults: number = 40,
+  searchQuery?: string,
+  pageToken?: string
+): string {
+  const base = 'https://gmail.googleapis.com/gmail/v1/users/me';
+  const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+  const trimmedSearch = searchQuery?.trim() || '';
+
+  if (folder === 'drafts') {
+    const qParam = trimmedSearch ? `&q=${encodeURIComponent(trimmedSearch)}` : '';
+    return `${base}/drafts?maxResults=${maxResults}${qParam}${pageParam}`;
+  }
+
+  if (folder === 'trash') {
+    const query = trimmedSearch ? `in:trash ${trimmedSearch}` : 'in:trash';
+    return `${base}/messages?maxResults=${maxResults}&includeSpamTrash=true&q=${encodeURIComponent(query)}${pageParam}`;
+  }
+
+  if (folder === 'sent') {
+    const query = trimmedSearch ? `in:sent ${trimmedSearch}` : 'in:sent';
+    return `${base}/messages?maxResults=${maxResults}&q=${encodeURIComponent(query)}${pageParam}`;
+  }
+
+  const query = trimmedSearch || 'in:inbox';
+  return `${base}/messages?maxResults=${maxResults}&q=${encodeURIComponent(query)}${pageParam}`;
+}
+
+/**
+ * Returns the authoritative Gmail label total for a given folder tab.
+ */
+export function getFolderGmailTotal(
+  folder: GmailFolder,
+  labelCounts: GmailLabelCounts | null
+): number | null {
+  if (!labelCounts) return null;
+  switch (folder) {
+    case 'inbox':
+      return labelCounts.profileMessagesTotal;
+    case 'trash':
+      return labelCounts.trashTotal;
+    case 'drafts':
+      return labelCounts.draftTotal;
+    case 'sent':
+      return labelCounts.sentTotal;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Replaces the first page of a specific folder while preserving messages loaded in other folders.
+ */
+export function replaceFolderEmails(
+  existing: EmailMessage[],
+  folder: GmailFolder,
+  incoming: EmailMessage[]
+): EmailMessage[] {
+  const targetStatus = getFolderEmailStatus(folder);
+  const incomingIds = new Set(incoming.map((m) => m.id));
+  const preservedOtherFolders = existing.filter((m) => {
+    if (incomingIds.has(m.id)) return false;
+    if (folder === 'sent') {
+      return m.status !== 'sent' && m.status !== 'replied';
+    }
+    return m.status !== targetStatus;
+  });
+  return [...incoming, ...preservedOtherFolders];
+}
+
+/**
  * Parses Gmail users.getProfile + users.labels.get responses into a clean GmailLabelCounts record.
  */
 export function parseGmailLabelCountsResponse(
@@ -71,7 +163,8 @@ export function parseGmailLabelCountsResponse(
 ): GmailLabelCounts {
   const inboxTotal = toSafeCount(labels.INBOX?.messagesTotal);
   const profileMessagesTotal = toSafeCount(profile?.messagesTotal) || inboxTotal;
-  const profileThreadsTotal = toSafeCount(profile?.threadsTotal) || toSafeCount(labels.INBOX?.threadsTotal);
+  const profileThreadsTotal =
+    toSafeCount(profile?.threadsTotal) || toSafeCount(labels.INBOX?.threadsTotal);
 
   return {
     profileMessagesTotal,
@@ -127,7 +220,7 @@ export function shouldTriggerInfiniteLoad(params: {
 }
 
 /**
- * Formats an integer with French thin/non-breaking space grouping (e.g. 1248 -> "1 248").
+ * Formats an integer with French space grouping (e.g. 1248 -> "1 248").
  */
 export function formatFrenchCount(count: number): string {
   return Math.max(0, Math.floor(count))
@@ -137,8 +230,8 @@ export function formatFrenchCount(count: number): string {
 
 /**
  * Formats the list header counter:
- * - In "Tous les messages" (unfiltered inbox) with real Gmail total:
- *   - While pagination is still in progress (`hasMore`): "X chargés sur Y"
+ * - In unfiltered folder views (Tous les messages, Brouillons, Envoyés, Corbeille) with real Gmail total:
+ *   - While pagination is still in progress (`hasMore` or loading initial page): "X chargés sur Y"
  *   - Once pagination has finished (`!hasMore`): "Y messages" (or "Y message")
  * - Otherwise (filtered, search active, or not connected to Gmail): "X message(s)"
  */
@@ -148,6 +241,7 @@ export function formatListCountLabel(params: {
   gmailMessagesTotal?: number | null;
   hasMore: boolean;
   isUnfilteredAllInbox: boolean;
+  isLoadingFolder?: boolean;
 }): string {
   const {
     displayedCount,
@@ -155,6 +249,7 @@ export function formatListCountLabel(params: {
     gmailMessagesTotal,
     hasMore,
     isUnfilteredAllInbox,
+    isLoadingFolder = false,
   } = params;
 
   if (
@@ -162,7 +257,7 @@ export function formatListCountLabel(params: {
     typeof gmailMessagesTotal === 'number' &&
     gmailMessagesTotal > 0
   ) {
-    if (hasMore && loadedInboxCount < gmailMessagesTotal) {
+    if ((hasMore || isLoadingFolder) && loadedInboxCount < gmailMessagesTotal) {
       return `${formatFrenchCount(loadedInboxCount)} chargés sur ${formatFrenchCount(gmailMessagesTotal)}`;
     }
     return `${formatFrenchCount(gmailMessagesTotal)} message${gmailMessagesTotal > 1 ? 's' : ''}`;

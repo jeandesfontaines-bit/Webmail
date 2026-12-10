@@ -14,6 +14,7 @@ import {
   AiSortStatus,
   ComposeMessagePayload,
   GmailLabelCounts,
+  GmailFolder,
 } from './types';
 import {
   generateMorningDigest,
@@ -32,6 +33,7 @@ import {
   fetchGmailAttachment,
   trashGmailMessage,
   untrashGmailMessage,
+  deleteGmailDraft,
   sendGmailMessage,
   createGmailDraft,
   modifyGmailLabels,
@@ -42,6 +44,8 @@ import {
   mergePaginatedEmails,
   resolveSidebarCounts,
   applyLocalCountDelta,
+  getFolderGmailTotal,
+  replaceFolderEmails,
 } from './utils/gmailCounts';
 import {
   loadOfflineInboxCache,
@@ -89,6 +93,24 @@ const INITIAL_AI_SORT_STATUS: AiSortStatus = {
   source: 'idle',
   message: '',
 };
+
+interface FolderPaginationState {
+  nextPageToken?: string;
+  hasLoaded: boolean;
+  isLoading: boolean;
+  isLoadingMore: boolean;
+}
+
+const INITIAL_FOLDER_PAGINATION: Record<GmailFolder, FolderPaginationState> = {
+  inbox: { hasLoaded: false, isLoading: false, isLoadingMore: false },
+  drafts: { hasLoaded: false, isLoading: false, isLoadingMore: false },
+  sent: { hasLoaded: false, isLoading: false, isLoadingMore: false },
+  trash: { hasLoaded: false, isLoading: false, isLoadingMore: false },
+};
+
+function isGmailFolderTab(tab: SidebarTab): tab is GmailFolder {
+  return tab === 'inbox' || tab === 'drafts' || tab === 'sent' || tab === 'trash';
+}
 
 export default function App() {
   const [emails, setEmails] = useState<EmailMessage[]>([]);
@@ -148,9 +170,21 @@ export default function App() {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
   const [isLiveGmail, setIsLiveGmail] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [gmailNextPageToken, setGmailNextPageToken] = useState<string | undefined>(undefined);
-  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-  const isLoadingMoreRef = useRef<boolean>(false);
+  const [folderPagination, setFolderPagination] = useState<
+    Record<GmailFolder, FolderPaginationState>
+  >(INITIAL_FOLDER_PAGINATION);
+  const folderLoadingRef = useRef<Record<GmailFolder, boolean>>({
+    inbox: false,
+    drafts: false,
+    sent: false,
+    trash: false,
+  });
+  const folderLoadingMoreRef = useRef<Record<GmailFolder, boolean>>({
+    inbox: false,
+    drafts: false,
+    sent: false,
+    trash: false,
+  });
   const [labelCounts, setLabelCounts] = useState<GmailLabelCounts | null>(null);
   const [authNotice, setAuthNotice] = useState<ClassifiedAuthError | null>(null);
 
@@ -192,62 +226,111 @@ export default function App() {
     }, 4000);
   }, []);
 
-  // Load Gmail messages (first page of 40) + authoritative Gmail profile/label counts
-  const loadGmailMessages = useCallback(
-    async (token?: string, query?: string) => {
+  // Load Gmail folder (first page of 40) + optionally authoritative Gmail profile/label counts
+  const loadGmailFolder = useCallback(
+    async (
+      folder: GmailFolder,
+      token?: string,
+      query?: string,
+      options?: { refreshCounts?: boolean; silentToast?: boolean }
+    ) => {
       const accessToken = token || getCachedAccessToken();
-      if (!accessToken) return;
+      if (!accessToken || folderLoadingRef.current[folder]) return;
 
-      setIsRefreshing(true);
+      const shouldRefreshCounts = options?.refreshCounts ?? folder === 'inbox';
+      folderLoadingRef.current[folder] = true;
+      if (shouldRefreshCounts) {
+        setIsRefreshing(true);
+      }
+      setFolderPagination((prev) => ({
+        ...prev,
+        [folder]: { ...prev[folder], isLoading: true },
+      }));
+
       try {
         const [page, counts] = await Promise.all([
-          fetchGmailInboxPage(accessToken, 40, query),
-          fetchGmailLabelCounts(accessToken),
+          fetchGmailInboxPage(accessToken, 40, query, undefined, folder),
+          shouldRefreshCounts ? fetchGmailLabelCounts(accessToken) : Promise.resolve(null),
         ]);
-        setEmails(page.messages);
-        setGmailNextPageToken(page.nextPageToken);
-        setHasCompletedAiSort(false);
+        setEmails((prev) => replaceFolderEmails(prev, folder, page.messages));
+        setFolderPagination((prev) => ({
+          ...prev,
+          [folder]: {
+            nextPageToken: page.nextPageToken,
+            hasLoaded: true,
+            isLoading: false,
+            isLoadingMore: false,
+          },
+        }));
+        if (folder === 'inbox') {
+          setHasCompletedAiSort(false);
+        }
         if (counts) {
           setLabelCounts(counts);
         }
         setSelectedIndex(-1);
-        if (page.messages.length > 0) {
+        if (!options?.silentToast && page.messages.length > 0 && folder === 'inbox') {
           showToast(`Synchronisé : ${page.messages.length} messages`);
         }
       } catch (err: any) {
-        console.error('Failed to load Gmail messages:', err);
+        console.error(`Failed to load Gmail folder (${folder}):`, err);
+        setFolderPagination((prev) => ({
+          ...prev,
+          [folder]: { ...prev[folder], isLoading: false },
+        }));
         showToast(`Erreur de synchronisation Gmail : ${err.message || 'Erreur'}`);
       } finally {
-        setIsRefreshing(false);
+        folderLoadingRef.current[folder] = false;
+        if (shouldRefreshCounts) {
+          setIsRefreshing(false);
+        }
       }
     },
     [showToast]
   );
 
-  // Automatically load next page of Gmail messages beyond the initial 40 (silent append + dedup)
-  const handleLoadMoreGmail = useCallback(async () => {
-    const accessToken = getCachedAccessToken();
-    if (!accessToken || !gmailNextPageToken || isLoadingMoreRef.current) return;
+  // Automatically load next page for a specific Gmail folder (silent append + dedup)
+  const handleLoadMoreFolder = useCallback(
+    async (folder: GmailFolder) => {
+      const accessToken = getCachedAccessToken();
+      const nextToken = folderPagination[folder]?.nextPageToken;
+      if (!accessToken || !nextToken || folderLoadingMoreRef.current[folder]) return;
 
-    isLoadingMoreRef.current = true;
-    setIsLoadingMore(true);
-    try {
-      const page = await fetchGmailInboxPage(
-        accessToken,
-        40,
-        searchQuery || undefined,
-        gmailNextPageToken
-      );
-      setEmails((prev) => mergePaginatedEmails(prev, page.messages));
-      setGmailNextPageToken(page.nextPageToken);
-    } catch (err: any) {
-      console.error('Failed to load more Gmail messages:', err);
-      showToast(`Impossible de charger plus de messages : ${err.message || 'Erreur'}`);
-    } finally {
-      isLoadingMoreRef.current = false;
-      setIsLoadingMore(false);
-    }
-  }, [gmailNextPageToken, searchQuery, showToast]);
+      folderLoadingMoreRef.current[folder] = true;
+      setFolderPagination((prev) => ({
+        ...prev,
+        [folder]: { ...prev[folder], isLoadingMore: true },
+      }));
+      try {
+        const page = await fetchGmailInboxPage(
+          accessToken,
+          40,
+          searchQuery || undefined,
+          nextToken,
+          folder
+        );
+        setEmails((prev) => mergePaginatedEmails(prev, page.messages));
+        setFolderPagination((prev) => ({
+          ...prev,
+          [folder]: {
+            ...prev[folder],
+            nextPageToken: page.nextPageToken,
+            isLoadingMore: false,
+          },
+        }));
+      } catch (err: any) {
+        console.error(`Failed to load more Gmail messages (${folder}):`, err);
+        setFolderPagination((prev) => ({
+          ...prev,
+          [folder]: { ...prev[folder], isLoadingMore: false },
+        }));
+        showToast(`Impossible de charger plus de messages : ${err.message || 'Erreur'}`);
+      } finally {
+        folderLoadingMoreRef.current[folder] = false;
+      }
+    },
+    [folderPagination, searchQuery, showToast]
+  );
 
   // Listen for Firebase Auth on startup & hydrate offline cache
   useEffect(() => {
@@ -260,7 +343,7 @@ export default function App() {
           setEmails((prev) => (prev.length === 0 ? cached.emails : prev));
         }
         if (typeof navigator === 'undefined' || navigator.onLine) {
-          loadGmailMessages(token);
+          loadGmailFolder('inbox', token, undefined, { refreshCounts: true });
         }
       },
       () => {
@@ -269,7 +352,7 @@ export default function App() {
       }
     );
     return () => unsubscribe();
-  }, [loadGmailMessages]);
+  }, [loadGmailFolder]);
 
   // Persist bounded inbox snapshot for offline reading whenever emails update
   useEffect(() => {
@@ -292,7 +375,7 @@ export default function App() {
         setIsLiveGmail(true);
         setAuthNotice(null);
         showToast(`Connecté en tant que ${result.user.email}`);
-        await loadGmailMessages(result.accessToken);
+        await loadGmailFolder('inbox', result.accessToken, undefined, { refreshCounts: true });
       } else if (result.error.isUserCancellation && !result.error.suggestNewTab) {
         showToast(result.error.message);
       } else {
@@ -310,7 +393,9 @@ export default function App() {
     setIsLiveGmail(false);
     setEmails([]);
     setActions([]);
-    setGmailNextPageToken(undefined);
+    setFolderPagination(INITIAL_FOLDER_PAGINATION);
+    folderLoadingRef.current = { inbox: false, drafts: false, sent: false, trash: false };
+    folderLoadingMoreRef.current = { inbox: false, drafts: false, sent: false, trash: false };
     setLabelCounts(null);
     setHasCompletedAiSort(false);
     setSelectedIndex(-1);
@@ -325,7 +410,10 @@ export default function App() {
     }
     const token = getCachedAccessToken();
     if (token && isLiveGmail) {
-      await loadGmailMessages(token, searchQuery);
+      const folderToRefresh: GmailFolder = isGmailFolderTab(activeTab) ? activeTab : 'inbox';
+      await loadGmailFolder(folderToRefresh, token, searchQuery || undefined, {
+        refreshCounts: true,
+      });
     } else {
       showToast('Connectez votre compte Gmail pour synchroniser vos messages.');
     }
@@ -516,13 +604,19 @@ export default function App() {
           }
         : undefined;
 
+      const allDrafts = targetEmails.every((e) => e.status === 'draft');
+
       setConfirmModal({
         isOpen: true,
         title: senderGroup
           ? `Supprimer les messages de ${senderGroup.senderName} ?`
+          : allDrafts
+          ? `Supprimer ${emailIds.length} brouillon${emailIds.length === 1 ? '' : 's'} ?`
           : `Supprimer ${emailIds.length} message${emailIds.length === 1 ? '' : 's'} ?`,
         message: senderGroup
           ? `Les messages sélectionnés de cet expéditeur seront déplacés dans la Corbeille.`
+          : allDrafts
+          ? 'Ce brouillon sera définitivement supprimé de Gmail.'
           : 'Ces messages seront déplacés vers la Corbeille.',
         confirmLabel: `Supprimer (${emailIds.length})`,
         type: 'danger',
@@ -531,19 +625,31 @@ export default function App() {
         onConfirm: async () => {
           setConfirmModal((prev) => ({ ...prev, isOpen: false }));
 
-          const unreadTrashed = targetEmails.filter(
+          const draftTargets = targetEmails.filter((e) => e.status === 'draft');
+          const nonDraftTargets = targetEmails.filter((e) => e.status !== 'draft');
+          const draftIds = new Set(draftTargets.map((e) => e.id));
+          const nonDraftIds = new Set(nonDraftTargets.map((e) => e.id));
+
+          const unreadTrashed = nonDraftTargets.filter(
             (e) => e.status === 'inbox' && !e.isRead
           ).length;
-          const inboxTrashed = targetEmails.filter((e) => e.status === 'inbox').length;
+          const inboxTrashed = nonDraftTargets.filter((e) => e.status === 'inbox').length;
+          const sentTrashed = nonDraftTargets.filter(
+            (e) => e.status === 'sent' || e.status === 'replied'
+          ).length;
 
           setEmails((prev) =>
-            prev.map((e) => (emailIds.includes(e.id) ? { ...e, status: 'trashed' } : e))
+            prev
+              .filter((e) => !draftIds.has(e.id))
+              .map((e) => (nonDraftIds.has(e.id) ? { ...e, status: 'trashed' } : e))
           );
           setLabelCounts((prev) =>
             applyLocalCountDelta(prev, {
               inboxTotal: -inboxTrashed,
               inboxUnread: -unreadTrashed,
-              trashTotal: targetEmails.length,
+              trashTotal: nonDraftTargets.length,
+              draftTotal: -draftTargets.length,
+              sentTotal: -sentTrashed,
             })
           );
           if (detailEmail && emailIds.includes(detailEmail.id)) {
@@ -559,22 +665,37 @@ export default function App() {
             type: 'trash_spam',
             title: senderGroup
               ? `Suppression de ${emailIds.length} message(s) de ${senderGroup.senderName}`
+              : allDrafts
+              ? `Suppression de ${draftTargets.length} brouillon(s)`
               : `Suppression de ${emailIds.length} message(s)`,
-            details: `Corbeille : ${titles.slice(0, 3).join(', ')}`,
+            details: allDrafts
+              ? `Brouillon supprimé : ${titles.slice(0, 3).join(', ')}`
+              : `Corbeille : ${titles.slice(0, 3).join(', ')}`,
             targetEmailIds: emailIds,
             isUndone: false,
-            canUndo: true,
+            canUndo: !allDrafts,
           };
           setActions((prev) => [record, ...prev]);
 
           const token = getCachedAccessToken();
           if (token && isLiveGmail && !settings.dryRunMode) {
-            for (const id of emailIds) {
-              trashGmailMessage(token, id).catch(console.error);
+            for (const draft of draftTargets) {
+              if (draft.gmailDraftId) {
+                deleteGmailDraft(token, draft.gmailDraftId).catch(console.error);
+              } else {
+                trashGmailMessage(token, draft.id).catch(console.error);
+              }
+            }
+            for (const email of nonDraftTargets) {
+              trashGmailMessage(token, email.id).catch(console.error);
             }
           }
 
-          showToast(`${emailIds.length} message(s) déplacé(s) dans la Corbeille.`);
+          showToast(
+            allDrafts
+              ? `${draftTargets.length} brouillon(s) supprimé(s).`
+              : `${emailIds.length} message(s) déplacé(s) dans la Corbeille.`
+          );
         },
       });
     },
@@ -913,7 +1034,7 @@ export default function App() {
     const token = getCachedAccessToken();
     if (token && isLiveGmail) {
       try {
-        await createGmailDraft(
+        const created = await createGmailDraft(
           token,
           targetEmail.senderEmail,
           targetEmail.subject,
@@ -924,6 +1045,13 @@ export default function App() {
             references: targetEmail.references,
           }
         );
+        if (created?.id) {
+          setEmails((prev) =>
+            prev.map((e) =>
+              e.id === draftMessage.id ? { ...e, gmailDraftId: created.id } : e
+            )
+          );
+        }
         showToast(`Brouillon enregistré dans Gmail pour ${targetEmail.senderName}`);
       } catch {
         showToast("Impossible d'enregistrer le brouillon dans Gmail.");
@@ -1010,7 +1138,16 @@ export default function App() {
     const token = getCachedAccessToken();
     if (token && isLiveGmail && payload.to) {
       createGmailDraft(token, payload.to, payload.subject, payload.body)
-        .then(() => showToast('Brouillon enregistré dans Gmail.'))
+        .then((created) => {
+          if (created?.id) {
+            setEmails((prev) =>
+              prev.map((e) =>
+                e.id === draftId ? { ...e, gmailDraftId: created.id } : e
+              )
+            );
+          }
+          showToast('Brouillon enregistré dans Gmail.');
+        })
         .catch(() => showToast('Brouillon enregistré localement.'));
     } else {
       showToast('Brouillon enregistré dans le dossier Brouillons.');
@@ -1039,12 +1176,26 @@ export default function App() {
     showToast(`Action annulée : ${action.title}`);
   };
 
-  // Reset selected row when changing tab or category filter (keep reader closed until user clicks an email)
-  const handleTabChange = useCallback((tab: SidebarTab) => {
-    setActiveTab(tab);
-    setSelectedIndex(-1);
-    setDetailEmail(null);
-  }, []);
+  // Reset selected row when changing tab and lazy-load Gmail folder if not loaded yet
+  const handleTabChange = useCallback(
+    (tab: SidebarTab) => {
+      setActiveTab(tab);
+      setSelectedIndex(-1);
+      setDetailEmail(null);
+      if (
+        isLiveGmail &&
+        isGmailFolderTab(tab) &&
+        !folderPagination[tab].hasLoaded &&
+        !folderPagination[tab].isLoading
+      ) {
+        loadGmailFolder(tab, undefined, undefined, {
+          refreshCounts: false,
+          silentToast: true,
+        });
+      }
+    },
+    [isLiveGmail, folderPagination, loadGmailFolder]
+  );
 
   const handleCategoryChange = useCallback((cat: string) => {
     setCategoryFilter(cat);
@@ -1471,10 +1622,25 @@ export default function App() {
                 junkCount={newsletterCount + spamCount}
                 density={settings.listDensity || 'comfortable'}
                 isReaderOpen={Boolean(currentSelectedEmail)}
-                gmailMessagesTotal={labelCounts?.profileMessagesTotal ?? null}
-                hasMore={Boolean(isLiveGmail && gmailNextPageToken)}
-                isLoadingMore={isLoadingMore}
-                onLoadMore={handleLoadMoreGmail}
+                gmailMessagesTotal={getFolderGmailTotal(
+                  isGmailFolderTab(activeTab) ? activeTab : 'inbox',
+                  labelCounts
+                )}
+                isLoadingFolder={
+                  folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox'].isLoading
+                }
+                hasMore={Boolean(
+                  isLiveGmail &&
+                    folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox']
+                      .nextPageToken
+                )}
+                isLoadingMore={
+                  folderPagination[isGmailFolderTab(activeTab) ? activeTab : 'inbox']
+                    .isLoadingMore
+                }
+                onLoadMore={() =>
+                  handleLoadMoreFolder(isGmailFolderTab(activeTab) ? activeTab : 'inbox')
+                }
               />
 
               {/* Column 3: Reader & AI Draft Panel — opens only when an email is clicked */}
@@ -1512,6 +1678,9 @@ export default function App() {
               <div className="max-w-4xl mx-auto">
                 <MorningDigestCard
                   digest={digest}
+                  isAuthenticated={Boolean(user)}
+                  isAuthLoading={isAuthLoading}
+                  onSignIn={handleSignIn}
                   onOpenReplyDesk={(emailId) => {
                     if (emailId) setSelectedReplyEmailId(emailId);
                     handleTabChange('replydesk');
@@ -1597,7 +1766,10 @@ export default function App() {
         onClose={() => setIsComposeOpen(false)}
         onSend={handleSendNewMessage}
         onSaveDraft={handleSaveNewDraft}
-        senderEmail={user?.email || 'Non connecté'}
+        senderEmail={user?.email || undefined}
+        isAuthenticated={Boolean(user)}
+        isAuthLoading={isAuthLoading}
+        onSignIn={handleSignIn}
       />
 
       {/* Email Detail Modal (Mobile inbox or Desktop preview from Cleanup/Digest) */}

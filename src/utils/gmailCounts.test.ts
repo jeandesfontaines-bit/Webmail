@@ -13,6 +13,10 @@ import {
   formatListCountLabel,
   resolveSidebarCounts,
   applyLocalCountDelta,
+  buildGmailFolderListUrl,
+  getFolderEmailStatus,
+  getFolderGmailTotal,
+  replaceFolderEmails,
 } from './gmailCounts';
 
 function makeEmail(id: string): EmailMessage {
@@ -250,3 +254,51 @@ test('applyLocalCountDelta updates optimistic counters and clamps at zero', () =
   assert.equal(updated?.trashTotal, 1);
   assert.equal(applyLocalCountDelta(null, { inboxUnread: -1 }), null);
 });
+
+test('buildGmailFolderListUrl builds proper Gmail API endpoints for inbox, sent, trash, and drafts', () => {
+  assert.ok(
+    buildGmailFolderListUrl('inbox', 40).includes('/users/me/messages?maxResults=40&q=in%3Ainbox')
+  );
+  const trashUrl = buildGmailFolderListUrl('trash', 40, undefined, 'tok123');
+  assert.ok(trashUrl.includes('includeSpamTrash=true'));
+  assert.ok(trashUrl.includes('q=in%3Atrash'));
+  assert.ok(trashUrl.includes('pageToken=tok123'));
+
+  const sentUrl = buildGmailFolderListUrl('sent', 40);
+  assert.ok(sentUrl.includes('q=in%3Asent'));
+
+  const draftsUrl = buildGmailFolderListUrl('drafts', 40, undefined, 'd2');
+  assert.ok(draftsUrl.includes('/users/me/drafts?maxResults=40&pageToken=d2'));
+});
+
+test('getFolderEmailStatus, getFolderGmailTotal, and replaceFolderEmails preserve other folders cleanly', () => {
+  assert.equal(getFolderEmailStatus('inbox'), 'inbox');
+  assert.equal(getFolderEmailStatus('sent'), 'sent');
+  assert.equal(getFolderEmailStatus('trash'), 'trashed');
+  assert.equal(getFolderEmailStatus('drafts'), 'draft');
+
+  const counts = {
+    profileMessagesTotal: 500,
+    profileThreadsTotal: 300,
+    inboxTotal: 120,
+    inboxUnread: 5,
+    trashTotal: 14,
+    draftTotal: 3,
+    sentTotal: 88,
+    spamTotal: 2,
+  };
+  assert.equal(getFolderGmailTotal('trash', counts), 14);
+  assert.equal(getFolderGmailTotal('drafts', counts), 3);
+  assert.equal(getFolderGmailTotal('sent', counts), 88);
+  assert.equal(getFolderGmailTotal('inbox', counts), 500);
+
+  const inboxMsg = { ...makeEmail('i1'), status: 'inbox' as const };
+  const oldTrashMsg = { ...makeEmail('t1'), status: 'trashed' as const };
+  const freshTrashMsg = { ...makeEmail('t2'), status: 'trashed' as const };
+  const replaced = replaceFolderEmails([inboxMsg, oldTrashMsg], 'trash', [freshTrashMsg]);
+  assert.deepEqual(
+    replaced.map((m) => m.id),
+    ['t2', 'i1']
+  );
+});
+

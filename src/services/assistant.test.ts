@@ -133,6 +133,22 @@ test('generateMorningDigest produces highlights and time calculations', () => {
   assert.equal(digest.actionItems[0].sender, 'Sarah Lin');
 });
 
+test('generateMorningDigest uses French greetings by time of day and clean empty state', () => {
+  const morning = generateMorningDigest([], 'Jean', new Date('2026-05-01T09:15:00'));
+  assert.equal(morning.greeting, 'Bonjour Jean');
+  assert.equal(morning.minutesSaved, 0);
+  assert.deepEqual(morning.keyHighlights, ['Aucun point en attente, boîte à jour.']);
+
+  const afternoon = generateMorningDigest([], 'Jean', new Date('2026-05-01T14:30:00'));
+  assert.equal(afternoon.greeting, 'Bon après-midi Jean');
+
+  const evening = generateMorningDigest([], 'Jean', new Date('2026-05-01T20:00:00'));
+  assert.equal(evening.greeting, 'Bonsoir Jean');
+
+  const anonymous = generateMorningDigest([], '', new Date('2026-05-01T08:00:00'));
+  assert.equal(anonymous.greeting, 'Bonjour');
+});
+
 test('generateDraftResponse generates contextual reply tone', () => {
   const email: EmailMessage = {
     id: '3',

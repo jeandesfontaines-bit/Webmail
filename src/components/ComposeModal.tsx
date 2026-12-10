@@ -6,6 +6,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ComposeMessagePayload } from '../types';
 import { parseAndValidateRecipients } from '../utils/emailValidation';
+import {
+  ComposeWindowSize,
+  WindowPosition,
+  clampComposePosition,
+  toggleCompactComposeSize,
+  toggleExpandComposeSize,
+} from '../utils/composeWindow';
 import { ConfirmModal } from './ConfirmModal';
 import {
   X,
@@ -16,6 +23,10 @@ import {
   Check,
   Minus,
   ChevronUp,
+  Maximize2,
+  Minimize2,
+  GripHorizontal,
+  LogIn,
 } from 'lucide-react';
 
 const COMPOSE_AUTOSAVE_KEY = 'sift_mail_compose_autosave_v1';
@@ -53,10 +64,14 @@ function clearAutosavedDraft() {
   } catch {}
 }
 
-export function formatComposeHeaderTitle(to: string, subject: string, isMinimized: boolean): string {
+export function formatComposeHeaderTitle(
+  to: string,
+  subject: string,
+  isCompact: boolean
+): string {
   const trimmedTo = to.trim();
   const trimmedSubject = subject.trim();
-  if (!isMinimized) {
+  if (!isCompact) {
     return 'Nouveau message';
   }
   if (trimmedTo) {
@@ -74,6 +89,9 @@ interface ComposeModalProps {
   onSend: (payload: ComposeMessagePayload) => void;
   onSaveDraft: (payload: ComposeMessagePayload) => void;
   senderEmail?: string;
+  isAuthenticated: boolean;
+  isAuthLoading?: boolean;
+  onSignIn: () => void;
 }
 
 export const ComposeModal: React.FC<ComposeModalProps> = ({
@@ -82,6 +100,9 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   onSend,
   onSaveDraft,
   senderEmail,
+  isAuthenticated,
+  isAuthLoading = false,
+  onSignIn,
 }) => {
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
@@ -89,18 +110,79 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saved' | 'restored'>('idle');
   const [discardConfirmMode, setDiscardConfirmMode] = useState<'none' | 'close' | 'trash'>('none');
-  const [isMinimized, setIsMinimized] = useState<boolean>(false);
+
+  const [windowSize, setWindowSize] = useState<ComposeWindowSize>('normal');
+  const lastOpenSizeRef = useRef<'normal' | 'expanded'>('normal');
+  const [position, setPosition] = useState<WindowPosition | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+
   const toInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const isCompact = isDesktop && windowSize === 'compact';
+  const isExpanded = isDesktop && windowSize === 'expanded';
   const hasUnsavedContent = Boolean(to.trim() || subject.trim() || body.trim());
+
+  // Track desktop vs mobile breakpoint (mobile stays full-screen, no drag/resize)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleViewportResize = () => {
+      const desktopNow = window.innerWidth >= 768;
+      setIsDesktop(desktopNow);
+      if (!desktopNow) {
+        setPosition(null);
+      } else {
+        setPosition((prev) => {
+          if (!prev || !containerRef.current) return prev;
+          const rect = containerRef.current.getBoundingClientRect();
+          return clampComposePosition({
+            x: prev.x,
+            y: prev.y,
+            windowWidth: rect.width,
+            windowHeight: rect.height,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+          });
+        });
+      }
+    };
+    window.addEventListener('resize', handleViewportResize);
+    return () => window.removeEventListener('resize', handleViewportResize);
+  }, []);
+
+  // Re-clamp dragged position whenever windowSize changes (e.g., Normal -> Expanded)
+  useEffect(() => {
+    if (!isOpen || !isDesktop || !position) return;
+    const frameId = window.requestAnimationFrame(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setPosition((prev) => {
+        if (!prev) return null;
+        const clamped = clampComposePosition({
+          x: prev.x,
+          y: prev.y,
+          windowWidth: rect.width,
+          windowHeight: rect.height,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        });
+        return clamped.x === prev.x && clamped.y === prev.y ? prev : clamped;
+      });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isOpen, isDesktop, windowSize, position]);
 
   // Restore any auto-saved draft when opening the composer if fields are currently empty
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setDiscardConfirmMode('none');
-    setIsMinimized(false);
+    setWindowSize('normal');
+    lastOpenSizeRef.current = 'normal';
 
     if (!to.trim() && !subject.trim() && !body.trim()) {
       const saved = loadAutosavedDraft();
@@ -153,13 +235,15 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     setError(null);
     setAutosaveStatus('idle');
     setDiscardConfirmMode('none');
-    setIsMinimized(false);
+    setWindowSize('normal');
+    lastOpenSizeRef.current = 'normal';
+    setPosition(null);
     clearAutosavedDraft();
   }, []);
 
   const requestClose = useCallback(() => {
     if (hasUnsavedContent) {
-      setIsMinimized(false);
+      setWindowSize(lastOpenSizeRef.current);
       setDiscardConfirmMode('close');
       return;
     }
@@ -181,7 +265,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     onClose();
   }, [resetForm, onClose]);
 
-  // Handle Escape only when focus is inside the docked composer (so background reader Escape still works)
+  // Handle Escape only when focus is inside the docked composer
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -197,10 +281,93 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, discardConfirmMode, requestClose]);
 
+  const handleToggleCompact = useCallback(() => {
+    if (!isDesktop) return;
+    setWindowSize((prev) => {
+      const next = toggleCompactComposeSize(prev, lastOpenSizeRef.current);
+      if (next !== 'compact') {
+        lastOpenSizeRef.current = next;
+      }
+      return next;
+    });
+  }, [isDesktop]);
+
+  const handleToggleExpand = useCallback(() => {
+    if (!isDesktop) return;
+    setWindowSize((prev) => {
+      const next = toggleExpandComposeSize(prev);
+      if (next === 'normal' || next === 'expanded') {
+        lastOpenSizeRef.current = next;
+      }
+      return next;
+    });
+  }, [isDesktop]);
+
+  // Pointer-event drag on title bar (desktop only); short click without movement toggles Compact
+  const handleTitleBarPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isDesktop || e.button !== 0) return;
+      const el = containerRef.current;
+      if (!el) return;
+
+      const rect = el.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const originX = rect.left;
+      const originY = rect.top;
+      const width = rect.width;
+      const height = rect.height;
+      let didDrag = false;
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (!didDrag && Math.hypot(dx, dy) < 4) return;
+
+        if (!didDrag) {
+          didDrag = true;
+          setIsDragging(true);
+        }
+
+        setPosition(
+          clampComposePosition({
+            x: originX + dx,
+            y: originY + dy,
+            windowWidth: width,
+            windowHeight: height,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+          })
+        );
+      };
+
+      const handlePointerUp = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerUp);
+        setIsDragging(false);
+
+        if (!didDrag) {
+          handleToggleCompact();
+        }
+      };
+
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerUp);
+    },
+    [isDesktop, handleToggleCompact]
+  );
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      setError("Connectez votre compte Gmail avant d'envoyer un message.");
+      return;
+    }
+
     const validation = parseAndValidateRecipients(to);
     const trimmedSubject = subject.trim();
     const trimmedBody = body.trim();
@@ -250,81 +417,134 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     onClose();
   };
 
-  const headerTitle = formatComposeHeaderTitle(to, subject, isMinimized);
+  const headerTitle = formatComposeHeaderTitle(to, subject, isCompact);
 
-  const handleToggleMinimize = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 768) return;
-    setIsMinimized((prev) => !prev);
-  };
+  // Compute desktop size classes across Compact / Normal / Expanded
+  const desktopSizeClasses = isCompact
+    ? 'md:w-[480px] md:max-w-[calc(100vw-2rem)] md:h-auto'
+    : isExpanded
+    ? 'md:w-[min(760px,92vw)] md:h-[min(70vh,660px)] md:min-h-[460px]'
+    : 'md:w-[480px] md:max-w-[calc(100vw-2rem)] md:h-[46vh] md:min-h-[400px] md:max-h-[calc(100vh-4rem)]';
+
+  const isFloating = isDesktop && position !== null;
+
+  const containerPositionClasses = isFloating
+    ? 'fixed z-50 md:rounded-xl md:border md:border-neutral-200'
+    : 'fixed inset-0 z-50 md:inset-auto md:bottom-0 md:right-4 lg:right-8 md:rounded-t-xl md:border md:border-b-0 md:border-neutral-200';
 
   return (
     <>
-      {/* Non-blocking Gmail-style docked composer on desktop; full-screen on mobile (< md) */}
+      {/* Non-blocking Gmail-style compose window: 100% opaque bg-white, z-50, draggable & resizable on desktop; full-screen on mobile */}
       <div
         ref={containerRef}
         role="dialog"
         aria-modal="false"
         aria-labelledby="compose-modal-title"
-        className={
-          isMinimized
-            ? 'fixed bottom-0 right-4 lg:right-8 z-40 w-[480px] max-w-[calc(100vw-2rem)] rounded-t-xl border border-b-0 border-neutral-200 bg-white shadow-2xl flex flex-col overflow-hidden'
-            : 'fixed inset-0 z-50 md:inset-auto md:bottom-0 md:right-4 lg:right-8 md:z-40 md:w-[480px] md:max-w-[calc(100vw-2rem)] md:max-h-[min(600px,calc(100vh-4.5rem))] md:rounded-t-xl md:border md:border-b-0 md:border-neutral-200 bg-white md:shadow-2xl flex flex-col overflow-hidden'
-        }
+        data-compose-size={windowSize}
+        style={isFloating ? { left: position.x, top: position.y } : undefined}
+        className={`${containerPositionClasses} ${desktopSizeClasses} bg-white shadow-2xl flex flex-col overflow-hidden ${
+          isDragging ? 'select-none ring-2 ring-blue-500/30' : ''
+        }`}
       >
-        {/* Docked Header Bar (clickable on desktop to collapse/expand) */}
+        {/* Draggable Header Bar (desktop) */}
         <div
-          className={`flex items-center justify-between gap-2 bg-neutral-50 px-4 py-2.5 shrink-0 ${
-            isMinimized ? '' : 'border-b border-neutral-200'
-          }`}
+          onPointerDown={handleTitleBarPointerDown}
+          data-testid="compose-titlebar"
+          className={`flex items-center justify-between gap-2 bg-neutral-50 px-4 py-2.5 shrink-0 select-none ${
+            isDesktop ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
+          } ${isCompact ? '' : 'border-b border-neutral-200'}`}
+          title={
+            isDesktop
+              ? isCompact
+                ? 'Glisser pour déplacer • Cliquer pour rouvrir'
+                : 'Glisser pour déplacer • Cliquer pour réduire'
+              : undefined
+          }
         >
-          <button
-            type="button"
-            onClick={handleToggleMinimize}
-            className="flex-1 min-w-0 text-left flex flex-col focus:outline-hidden group md:cursor-pointer cursor-default"
-            aria-expanded={!isMinimized}
-            title={isMinimized ? 'Ouvrir la fenêtre de rédaction' : 'Réduire la fenêtre de rédaction'}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <h2
-                id="compose-modal-title"
-                className="text-[13.5px] font-semibold text-neutral-900 tracking-tight truncate"
-              >
-                {headerTitle}
-              </h2>
-              {autosaveStatus !== 'idle' && !isMinimized && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
-                  <Check className="h-3 w-3 shrink-0" />
-                  {autosaveStatus === 'restored' ? 'Restauré' : 'Sauvegardé'}
-                </span>
+          <div className="flex-1 min-w-0 text-left flex items-center gap-2">
+            {isDesktop && (
+              <GripHorizontal
+                className="h-3.5 w-3.5 text-neutral-400 shrink-0"
+                aria-hidden="true"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2
+                  id="compose-modal-title"
+                  className="text-[13.5px] font-semibold text-neutral-900 tracking-tight truncate"
+                >
+                  {headerTitle}
+                </h2>
+                {autosaveStatus !== 'idle' && !isCompact && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
+                    <Check className="h-3 w-3 shrink-0" />
+                    {autosaveStatus === 'restored' ? 'Restauré' : 'Sauvegardé'}
+                  </span>
+                )}
+              </div>
+              {!isCompact && isAuthenticated && senderEmail && (
+                <p className="text-[11.5px] text-neutral-500 truncate">De : {senderEmail}</p>
               )}
             </div>
-            {!isMinimized && senderEmail && (
-              <p className="text-[11.5px] text-neutral-500 truncate">De : {senderEmail}</p>
-            )}
-          </button>
+          </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div
+            className="flex items-center gap-1 shrink-0"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {/* Compact toggle (desktop only) */}
             <button
               type="button"
-              onClick={() => setIsMinimized((prev) => !prev)}
-              className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleCompact();
+              }}
+              className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 transition-colors"
               aria-label={
-                isMinimized
-                  ? 'Agrandir la fenêtre de rédaction'
+                isCompact
+                  ? 'Rouvrir la fenêtre de rédaction'
                   : 'Réduire la fenêtre de rédaction'
               }
-              title={isMinimized ? 'Agrandir' : 'Réduire'}
+              title={isCompact ? 'Rouvrir' : 'Réduire'}
             >
-              {isMinimized ? (
+              {isCompact ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
                 <Minus className="h-4 w-4" />
               )}
             </button>
+
+            {/* Expand / Normal toggle (desktop only) */}
             <button
               type="button"
-              onClick={requestClose}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleExpand();
+              }}
+              className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 transition-colors"
+              aria-label={
+                isExpanded
+                  ? 'Revenir à la taille normale'
+                  : 'Agrandir la fenêtre de rédaction'
+              }
+              title={isExpanded ? 'Taille normale' : 'Agrandir'}
+            >
+              {isExpanded ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {/* Close button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                requestClose();
+              }}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 transition-colors"
               aria-label="Fermer la fenêtre de rédaction"
               title="Fermer"
             >
@@ -333,12 +553,40 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
           </div>
         </div>
 
-        {/* Form Body (hidden when minimized, kept mounted? No, React state persists in parent!) */}
-        {!isMinimized && (
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0" noValidate>
-            <div className="divide-y divide-neutral-200 px-4 shrink-0">
+        {/* Form Body (opaque bg-white throughout) */}
+        {!isCompact && (
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col flex-1 min-h-0 bg-white"
+            noValidate
+          >
+            {/* Explicit disconnected-Gmail banner */}
+            {!isAuthenticated && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 shrink-0"
+              >
+                <div className="flex items-center gap-2 min-w-0 text-[12.5px] text-amber-900">
+                  <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span className="leading-snug">
+                    Compte Gmail non connecté — connectez-vous pour envoyer ce message.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  disabled={isAuthLoading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition-colors disabled:opacity-60 shrink-0 whitespace-nowrap"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{isAuthLoading ? 'Connexion...' : 'Connecter Gmail'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="divide-y divide-neutral-200 px-4 bg-white shrink-0">
               {/* Recipient (supports comma-separated multi-recipients) */}
-              <div className="flex items-center gap-3 py-2">
+              <div className="flex items-center gap-3 py-2 bg-white">
                 <label
                   htmlFor="compose-to"
                   className="w-12 shrink-0 text-[13px] font-medium text-neutral-500"
@@ -357,12 +605,12 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     if (error) setError(null);
                   }}
                   placeholder="destinataire@exemple.ch, autre@domaine.fr"
-                  className="flex-1 bg-transparent text-[13.5px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden"
+                  className="flex-1 bg-white text-[13.5px] text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden"
                 />
               </div>
 
               {/* Subject */}
-              <div className="flex items-center gap-3 py-2">
+              <div className="flex items-center gap-3 py-2 bg-white">
                 <label
                   htmlFor="compose-subject"
                   className="w-12 shrink-0 text-[13px] font-medium text-neutral-500"
@@ -378,13 +626,13 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     if (error) setError(null);
                   }}
                   placeholder="Sujet du message"
-                  className="flex-1 bg-transparent text-[13.5px] font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden"
+                  className="flex-1 bg-white text-[13.5px] font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden"
                 />
               </div>
             </div>
 
             {/* Body */}
-            <div className="px-4 py-3 flex-1 min-h-[200px] border-t border-neutral-200 flex flex-col overflow-y-auto">
+            <div className="px-4 py-3 flex-1 min-h-[160px] border-t border-neutral-200 bg-white flex flex-col overflow-y-auto">
               <label htmlFor="compose-body" className="sr-only">
                 Corps du message
               </label>
@@ -400,9 +648,8 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     handleSubmit(e);
                   }
                 }}
-                rows={9}
                 placeholder="Rédigez votre message..."
-                className="w-full flex-1 resize-none bg-transparent text-sm text-neutral-900 leading-relaxed placeholder:text-neutral-400 focus:outline-hidden"
+                className="w-full h-full flex-1 resize-none bg-white text-sm text-neutral-900 leading-relaxed placeholder:text-neutral-400 focus:outline-hidden"
               />
             </div>
 
@@ -417,7 +664,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
               </div>
             )}
 
-            {/* Footer: single primary CTA + ghost secondary actions */}
+            {/* Footer: opaque bg-neutral-50 */}
             <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-4 py-2.5 shrink-0">
               <button
                 type="button"
@@ -433,7 +680,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveAsDraft}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900 transition-colors whitespace-nowrap"
                 >
                   <FileText className="h-3.5 w-3.5 text-neutral-500" />
                   <span>Brouillon</span>
@@ -441,7 +688,17 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-[13px] font-semibold text-white shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 transition-colors whitespace-nowrap"
+                  disabled={!isAuthenticated}
+                  title={
+                    isAuthenticated
+                      ? 'Envoyer le message (Cmd+Entrée)'
+                      : 'Connectez votre compte Gmail pour envoyer'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-[13px] font-semibold transition-colors whitespace-nowrap ${
+                    isAuthenticated
+                      ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2'
+                      : 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                  }`}
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>Envoyer</span>
@@ -452,7 +709,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
         )}
       </div>
 
-      {/* Discard Confirmation Guard (destructive confirmation modal) */}
+      {/* Discard Confirmation Guard (destructive confirmation modal, z-[60]) */}
       <ConfirmModal
         isOpen={discardConfirmMode !== 'none'}
         title={

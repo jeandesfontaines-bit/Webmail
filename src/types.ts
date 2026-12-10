@@ -17,9 +17,12 @@ export type EmailCategory =
   | 'icloud'
   | 'info';
 
+export type GmailFolder = 'inbox' | 'drafts' | 'sent' | 'trash';
+
 export interface EmailMessage {
   id: string;
   threadId: string;
+  gmailDraftId?: string;
   senderName: string;
   senderEmail: string;
   recipientEmail: string;

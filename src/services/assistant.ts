@@ -297,7 +297,8 @@ export function classifyEmail(
  */
 export function generateMorningDigest(
   emails: EmailMessage[],
-  userName?: string
+  userName?: string,
+  now: Date = new Date()
 ): DigestSummary {
   const activeEmails = emails.filter((e) => e.status === 'inbox');
   const unread = activeEmails.filter((e) => !e.isRead);
@@ -313,7 +314,7 @@ export function generateMorningDigest(
   );
   const newsletterEmails = activeEmails.filter((e) => e.category === 'newsletter');
 
-  // Estimate time: ~3 mins per reply, ~1.5 mins per urgent, ~30s per newsletter
+  // Estimate time: ~3 mins per reply, ~2.5 mins per urgent, ~30s per newsletter/spam
   const rawMinutes = Math.round(
     urgentEmails.length * 2.5 +
       replyEmails.length * 3 +
@@ -321,51 +322,60 @@ export function generateMorningDigest(
       spamEmails.length * 0.5
   );
 
-  // Assistant shrinks it down to:
+  const actionableCount =
+    urgentEmails.length +
+    replyEmails.length +
+    spamEmails.length +
+    newsletterEmails.length;
+
   const shortSessionMinutes =
-    activeEmails.length === 0
+    actionableCount === 0
       ? 0
-      : Math.max(3, Math.round(urgentEmails.length * 1 + replyEmails.length * 1));
+      : Math.max(2, Math.round(urgentEmails.length * 1 + replyEmails.length * 1));
   const minutesSaved =
-    activeEmails.length === 0 ? 0 : Math.max(5, rawMinutes - shortSessionMinutes);
+    actionableCount === 0 ? 0 : Math.max(0, rawMinutes - shortSessionMinutes);
 
   const keyHighlights: string[] = [];
   if (urgentEmails.length > 0) {
     keyHighlights.push(
-      `${urgentEmails.length} time-sensitive item${urgentEmails.length > 1 ? 's' : ''} require decisions today.`
+      `${urgentEmails.length} message${urgentEmails.length > 1 ? 's' : ''} urgent${urgentEmails.length > 1 ? 's' : ''} demande${urgentEmails.length > 1 ? 'nt' : ''} votre décision aujourd'hui.`
     );
   }
   if (replyEmails.length > 0) {
     keyHighlights.push(
-      `${replyEmails.length} draft${replyEmails.length > 1 ? 's' : ''} prepared for quick 1-click review at your Reply Desk.`
+      `${replyEmails.length} brouillon${replyEmails.length > 1 ? 's' : ''} prêt${replyEmails.length > 1 ? 's' : ''} pour une relecture rapide dans Réponses Express.`
     );
   }
-  if (spamEmails.length > 0 || newsletterEmails.length > 0) {
+  const junkTotal = spamEmails.length + newsletterEmails.length;
+  if (junkTotal > 0) {
     keyHighlights.push(
-      `${spamEmails.length + newsletterEmails.length} junk & bulk messages queued for 1-tap cleanup.`
+      `${junkTotal} publicité${junkTotal > 1 ? 's' : ''} et newsletter${junkTotal > 1 ? 's' : ''} prête${junkTotal > 1 ? 's' : ''} à nettoyer en un clic.`
     );
   }
   if (keyHighlights.length === 0) {
-    keyHighlights.push('Your inbox is calm and up to date. No pending fires.');
+    keyHighlights.push('Aucun point en attente, boîte à jour.');
   }
 
   const actionItems = urgentEmails.slice(0, 5).map((e) => {
+    const subjLower = e.subject.toLowerCase();
     return {
       id: `action-${e.id}`,
       emailId: e.id,
       sender: e.senderName || e.senderEmail,
       subject: e.subject,
-      deadline: e.subject.toLowerCase().includes('today')
-        ? 'Today 5:00 PM'
-        : 'Action requested',
+      deadline:
+        subjLower.includes('today') || subjLower.includes("aujourd'hui")
+          ? "Aujourd'hui 17h00"
+          : 'Action requise',
       description: e.actionReason || e.snippet,
       priority: e.priority,
     };
   });
 
-  const hour = new Date().getHours();
-  const timeOfDay = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const greeting = userName ? `${timeOfDay}, ${userName}` : timeOfDay;
+  const hour = now.getHours();
+  const timeOfDay =
+    hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
+  const greeting = userName ? `${timeOfDay} ${userName}` : timeOfDay;
 
   return {
     greeting,
